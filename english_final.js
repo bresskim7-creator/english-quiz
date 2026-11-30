@@ -183,11 +183,12 @@ const PA_ENGLISH_FINAL=(()=>{
   //  - S8W는 오늘 아무것도 안 했을 때만, 다시 확인(B)보다 먼저.
   //  - 다시 확인(B, 이전 날 실패한 문장) → 순서(ptr). 실패한 날 새 C 배열을 만나면 skip(이월하고 다음 연습으로).
   //  - 순서에서 할 것이 없으면(S9 대기·끝) 이월한 C 배열. (E2가 연결되면 E2를 이월 C보다 먼저 둔다.)
-  function plan0(st,date){
-    if(st.done.includes(date))return {type:'stop',reason:'done'};
+  function plan0(st,date,g){
+    if(!(g&&g.extra)&&st.done.includes(date))return {type:'stop',reason:'done'};
     const act=active(st,date);
-    if(act&&secOf(st,date)>=BUDGET)return {type:'stop',reason:'budget'};
-    if(!act&&writeDue(st,date))return {type:'step',idx:IDX.S8W};
+    if(g?(act||g.sec>0)&&g.sec>=BUDGET:act&&secOf(st,date)>=BUDGET)return {type:'stop',reason:'budget'};
+    if(g&&g.examOnly){if(g.xs){if(!g.xs.done&&g.xs.key==='S9')return {type:'step',idx:IDX.S9};return {type:'stop',reason:'exam'};}if(s9Pending(st)&&examReady(st,date)&&(!g.examKey||g.examKey==='S9'))return {type:'step',idx:IDX.S9};if(g.examKey)return {type:'stop',reason:'exam'};}
+    if((g?g.first:!act)&&writeDue(st,date))return {type:'step',idx:IDX.S8W};
     const due=st.b.filter(x=>x.last<date);
     if(due.length)return {type:'b',sid:due[0].sid};
     const noc=st.noc.includes(date);
@@ -198,7 +199,7 @@ const PA_ENGLISH_FINAL=(()=>{
       if(s.track&&!s.track.includes(st.track))continue;
       if(s.kind==='write')return {type:'stop',reason:act?'break':'wait'};   // S8W는 위(writeDue)에서만 연다
       if(s.layer==='C'){if(noc)return {type:'skip',idx:i};return {type:'step',idx:i};}
-      if(s.kind==='exam'&&examReady(st,date))return {type:'step',idx:i};
+      if(s.kind==='exam'&&examReady(st,date)&&(!g||!g.examKey||g.examKey==='S9'))return {type:'step',idx:i};
       if(s.kind==='exam'||s.kind==='end')break;
       return {type:'step',idx:i};
     }
@@ -211,8 +212,8 @@ const PA_ENGLISH_FINAL=(()=>{
   function pushDef(st,id,date){if(!st.def.some(x=>x.id===id)){st.def.push({id,from:id==='S8C'?later(add(date,1),C2_FROM):add(date,1)});st.def.sort((x,y)=>IDX[x.id]-IDX[y.id]);}}
   function deferAt(st0,idx,date){const st=copy(st0);pushDef(st,SEQ[idx].id,date);st.ptr=Math.max(st.ptr,idx+1);return st;}
   // 오늘 할 것 + skip을 반영한 상태(순수 함수). 화면을 여는 쪽은 st를 이것으로 바꿔 저장한다.
-  function advance(st,date){for(let k=0;k<SEQ.length+2;k++){const p=plan0(st,date);if(p.type!=='skip')return {st,p};st=deferAt(st,p.idx,date);}return {st,p:{type:'stop',reason:'wait'}};}
-  function plan(st,date){return advance(st,date).p;}
+  function advance(st,date,g){for(let k=0;k<SEQ.length+2;k++){const p=plan0(st,date,g);if(p.type!=='skip')return {st,p};st=deferAt(st,p.idx,date);}return {st,p:{type:'stop',reason:'wait'}};}
+  function plan(st,date,g){return advance(st,date,g).p;}
   // 풀던 화면(그날 시작해 아직 안 끝난 것) — 5분이 지나도 그날은 다시 열어 끝까지(새 화면만 막는다).
   // r3: 이 기기 화면 정보가 아니라 공유 기록의 open(문항·시작 날짜)으로 판정 → 다른 기기에서도 같다.
   const keyOf=it=>it.type==='b'?'b:'+it.sid:it.type==='dc'?'dc:'+it.id:SEQ[it.idx].id;
@@ -221,8 +222,8 @@ const PA_ENGLISH_FINAL=(()=>{
     if(/^dc:/.test(key)){const id=key.slice(3);return IDX[id]!==undefined&&SEQ[IDX[id]].layer==='C'?{type:'dc',id}:null;}
     return IDX[key]!==undefined?{type:'step',idx:IDX[key]}:null;
   }
-  function resumable(st,date){
-    const o=st.open;if(!o||o.date!==date||st.done.includes(date))return null;
+  function resumable(st,date,g){
+    const o=st.open;if(!o||o.date!==date||(!(g&&g.extra)&&st.done.includes(date)))return null;
     const it=itemOf(o.key);if(!it)return null;
     if(it.type==='step'){
       if(!(it.idx>=st.ptr&&SEQ[it.idx]&&SEQ[it.idx].kind!=='break'))return null;
@@ -614,14 +615,17 @@ const PA_ENGLISH_FINAL=(()=>{
   }
   // 하루 배정(순수 함수, 원고 §6 하루 순서): 1 S8W(E2 전) · 2 T10(그날 아무것도 하기 전) · 3 E1 S9 · 4 T14 · 5 재확인 E1→E2 · 6 E2 순서 · 7 이월 C E2→E1.
   //  300초는 E1·E2가 함께 쓴다(화면 사이에서만 멈춤). 반환 항목: E1은 지금 모양 그대로, E2는 track:2.
-  function planJ(st1,st2,date){
-    if(!e2Open(st1))return plan0(st1,date);
-    if(st1.done.includes(date)||st2.done.includes(date))return {type:'stop',reason:'done'};
+  function planJ(st1,st2,date,g){
+    if(!e2Open(st1))return plan0(st1,date,g);
+    if(!(g&&g.extra)&&(st1.done.includes(date)||st2.done.includes(date)))return {type:'stop',reason:'done'};
     const act=active(st1,date)||active(st2,date);
-    if(act&&secOf(st1,date)+secOf(st2,date)>=BUDGET)return {type:'stop',reason:'budget'};
-    if(!act&&writeDue2(st2,date))return {type:'step',idx:IDX2.T10,track:2};
-    if(s9Pending(st1)&&examReady(st1,date))return {type:'step',idx:IDX.S9};
-    if(t14Due(st2,date)&&!s9Day(st1,date))return {type:'step',idx:IDX2.T14,track:2};
+    if(g?(act||g.sec>0)&&g.sec>=BUDGET:act&&secOf(st1,date)+secOf(st2,date)>=BUDGET)return {type:'stop',reason:'budget'};
+    const xk=k=>!g||!g.examKey||g.examKey===k;   // v216: 오늘 연 문법 시험처럼이 있으면 그 시험만(네 묶음 공통)
+    // v216: 시험 직전(g.eve)에는 조건을 채운 시험처럼이 혼자 쓰기보다 먼저 · 다른 쪽 시험처럼으로 연 회차(g.examOnly)는 그 시험을 마치면 끝
+    if(g&&(g.examOnly||g.eve)){const x=examStep(st1,st2,null,null,date,g);if(x)return x;if(g.examOnly&&(g.examKey||g.xs))return {type:'stop',reason:'exam'};}
+    if((g?g.first:!act)&&writeDue2(st2,date))return {type:'step',idx:IDX2.T10,track:2};
+    if(s9Pending(st1)&&examReady(st1,date)&&xk('S9'))return {type:'step',idx:IDX.S9};
+    if(t14Due(st2,date)&&!s9Day(st1,date)&&xk('T14'))return {type:'step',idx:IDX2.T14,track:2};
     const d1=st1.b.filter(x=>x.last<date);if(d1.length)return {type:'b',sid:d1[0].sid};
     const d2=st2.b.filter(x=>x.last<date);if(d2.length)return {type:'b',sid:d2[0].sid,track:2};
     const q=seq2(st2,date);if(q)return q;
@@ -631,9 +635,9 @@ const PA_ENGLISH_FINAL=(()=>{
   }
   function pushDef2(st,id,date){if(!st.def.some(x=>x.id===id)){st.def.push({id,from:add(date,1)});st.def.sort((x,y)=>IDX2[x.id]-IDX2[y.id]);}}
   function deferAt2(st0,idx,date){const st=copy(st0);pushDef2(st,SEQ2[idx].id,date);st.ptr=Math.max(st.ptr,idx+1);return st;}
-  function advanceJ(st1,st2,date){
+  function advanceJ(st1,st2,date,g){
     for(let k=0;k<SEQ.length+SEQ2.length+4;k++){
-      const p=planJ(st1,st2,date);if(p.type!=='skip')return {st1,st2,p};
+      const p=planJ(st1,st2,date,g);if(p.type!=='skip')return {st1,st2,p};
       if(p.track===2)st2=deferAt2(st2,p.idx,date);else st1=deferAt(st1,p.idx,date);
     }
     return {st1,st2,p:{type:'stop',reason:'wait'}};
@@ -644,8 +648,8 @@ const PA_ENGLISH_FINAL=(()=>{
     if(/^dc:T/.test(key)){const id=key.slice(3),s=SEQ2[IDX2[id]];return s&&s.layer==='C'&&s.kind==='arrange'?{type:'dc',id,track:2}:null;}
     return IDX2[key]!==undefined?{type:'step',idx:IDX2[key],track:2}:null;
   }
-  function resumable2(st,date){
-    const o=st.open;if(!o||o.date!==date||st.done.includes(date))return null;
+  function resumable2(st,date,g){
+    const o=st.open;if(!o||o.date!==date||(!(g&&g.extra)&&st.done.includes(date)))return null;
     const it=itemOf2(o.key);if(!it)return null;
     if(it.type==='step'){
       if(!(it.idx>=st.ptr&&SEQ2[it.idx].kind!=='break'))return null;
@@ -657,7 +661,7 @@ const PA_ENGLISH_FINAL=(()=>{
     return null;
   }
   // 두 묶음의 풀던 화면(그날 연 미완료 문항) — E1 먼저.
-  function resumableJ(st1,st2,date){if(st1.done.includes(date)||st2.done.includes(date))return null;return resumable(st1,date)||resumable2(st2,date);}
+  function resumableJ(st1,st2,date,g){if(!(g&&g.extra)&&(st1.done.includes(date)||st2.done.includes(date)))return null;return resumable(st1,date,g)||resumable2(st2,date,g);}
   // 노출됨·미채점: 처음 보는 문장(T9·T11 배열, T10 쓰기 — 원고 §7-5)을 열었다가 첫 제출 없이 다른 화면으로 밀림.
   function seenTarget2(st,fromKey,toKey){
     if(!fromKey||fromKey===toKey)return null;
@@ -1105,8 +1109,8 @@ const PA_ENGLISH_FINAL=(()=>{
     if(key.startsWith('dc:'+C.L)){const id=key.slice(3),s=SEQ2[IDX2[id]];return s&&s.layer==='C'&&s.kind==='arrange'?{type:'dc',id,track:TR}:null;}
     return IDX2[key]!==undefined?{type:'step',idx:IDX2[key],track:TR}:null;
   }
-  function resumable2(st,date){
-    const o=st.open;if(!o||o.date!==date||st.done.includes(date))return null;
+  function resumable2(st,date,g){
+    const o=st.open;if(!o||o.date!==date||(!(g&&g.extra)&&st.done.includes(date)))return null;
     const it=itemOf2(o.key);if(!it)return null;
     if(it.type==='step'){
       if(!(it.idx>=st.ptr&&SEQ2[it.idx].kind!=='break'))return null;
@@ -1660,7 +1664,7 @@ const PA_ENGLISH_FINAL=(()=>{
   //  ② 제출 직전에 이 기기가 이미 받은 기록(readRemote2)을 합쳐 대조한다(서버 접속 없음). 다른 기기에서 정답이 공개됐으면 정답 확인 화면으로(도움 후 완성 없음),
   //  이미 고쳐 맞혔으면 맞힌 상태로, 다른 기기가 더 이른 날 본 문장이면 이번 답은 연습으로 기록한다. ③ o.solved = 이미 정답을 낸 연습('다음'으로 이어 감).
   // r2(Codex r1 필수 1): 받은 기록의 재확인 실패일(noc)도 합친다(reconcile2가 합집합). r1은 성취·예약만 받아, V10을 연 채 다른 기기의 그날 재확인 실패를 받으면 그날 V11이 열렸다.
-  function sync2(){const r=readRemote2();if(!r)return false;const rc=reconcile2(H.st,r);if(!rc)return false;H.st.res=rc.res;H.st.b=rc.b;H.st.noc=rc.noc;return true;}
+  function sync2(){if(rg)return false;   /* v216 STEP403: 문법 다시 하기 중에는 받은 기록을 합치지 않는다(빈 사본에 이미 푼 결과가 들어와 '이미 놓았어요'로 바뀌지 않게) */const r=readRemote2();if(!r)return false;const rc=reconcile2(H.st,r);if(!rc)return false;H.st.res=rc.res;H.st.b=rc.b;H.st.noc=rc.noc;return true;}
   function writeScreen2(title,lead,o,done){
     const c=S2[WS],f=frame(title,'1/1'),good=o.good,bad=o.bad,RS=H.st.res;let key=o.key,help=o.help;
     // 채점 = 지금 채점(gradeWrite) 먼저, 아니면 이 문장(V10)에만 don't 한 낱말 표기 판정(aposOk) — 첫 제출·화면 복원·잠긴 칸이 같은 함수(원고 v1.2 §10).
@@ -1868,7 +1872,7 @@ const PA_ENGLISH_FINAL=(()=>{
     function newSit2(){return {id:C.tagl+'-'+new Date().toISOString().replace(/[^0-9TZ]/g,''),date:today,items:[],sec:0};}
     function s2(){if(!H.sit)H.sit=newSit2();return H.sit;}
     // E2 ownOpen2와 같음(이 기기가 그 회차에 첫 제출을 낸 채 나간 재확인 화면은 같은 날 다시 열면 그 화면으로).
-    function ownOpen2(s2st,c,date){const o=s2st&&s2st.open;if(!o||o.date!==date||!c||c.key!==o.key||!c.own||(s2st.done||[]).includes(date))return null;
+    function ownOpen2(s2st,c,date,gx){const o=s2st&&s2st.open;if(!o||o.date!==date||!c||c.key!==o.key||!c.own||(!(gx&&gx.extra)&&(s2st.done||[]).includes(date)))return null;
       const it=itemOf2(o.key);if(!it||it.type!=='b')return null;const g=gradedOpen2(s2st);return g&&c.own[g.r.bkey]?it:null;}
     // 결과 로그(quiz_logs_eng_fin_e4·e5, lesson eng_fin_e4·e5) = 일반 로그(E2 logRecord2와 같은 계산).
     function logRecord2(s){
@@ -1913,6 +1917,11 @@ const PA_ENGLISH_FINAL=(()=>{
   // ── E4·E5 묶음 정의(원고 E4E5_원고_v1.2 부록 A에서 build_e4e5.py가 기계로 옮김 — 손으로 고치지 않는다) ──
   const C4={"TR":4,"TAG":"E4","tagl":"e4","name":"셋째","done":"셋째 묶음을 모두 마쳤어요.","L":"U","PX":"u","KEY":"pa_english_2026_final_e4_v1","LOG":"quiz_logs_eng_fin_e4","CONCEPT":"eng_fin-E4","LESSON":"eng_fin_e4","MARK":"e4v:1","S":{"u-base":{"en":["The sparrows","were wearing","something","warm"],"ko":"참새들은 따뜻한 무언가를 신고 있었어요.","ko4":["참새들은","신고 있었어요","무언가를","따뜻한"],"koOrder":[0,3,2,1],"mix":[3,0,2,1],"linkMsg":"우리말은 '따뜻한 무언가', 영어는 something 뒤에 warm이 와요.","demo3":"영어에서는 something이 먼저 와요.","demo4":"'따뜻한'은 something 뒤에 붙어요. something warm.","hh":["누가 신고 있었나요? '참새들은'부터 찾아봐요.","다음은 '신고 있었어요'(were wearing). 그다음 무언가, 그다음 어떤 것인지."]},"u-funny":{"en":["I","want","something","funny"],"ko":"나는 재미있는 무언가를 원해요.","ko4":["나는","원해요","무언가를","재미있는"],"koOrder":[0,3,2,1],"mix":[3,1,0,2],"linkMsg":"funny도 something 뒤에 붙어요.","hh":["누가 원하나요? '나는'부터 찾아봐요.","다음은 '원해요'(want). 그다음 무언가, 그다음 어떤 것인지."]},"u-woman":{"en":["The woman","is drinking","something","cold"],"ko":"그 여자는 차가운 무언가를 마시고 있어요.","ko4":["그 여자는","마시고 있어요","무언가를","차가운"],"koOrder":[0,3,2,1],"mix":[2,1,3,0],"accept":["The woman is drinking something cold."],"wfb1":"덩어리 순서대로 써 봐요: 그 여자는 → 마시고 있어요 → 무언가를 → 차가운.","hh":["누가 마시고 있나요? '그 여자는'부터 찾아봐요.","다음은 '마시고 있어요'(is drinking). 그다음 무언가, 그다음 어떤 것인지."]},"u-alex":{"en":["Alex","found","something","shiny in the water"],"ko":"알렉스는 물속에서 반짝이는 무언가를 찾았어요.","ko4":["알렉스는","찾았어요","무언가를","물속에서 반짝이는"],"koOrder":[0,3,2,1],"mix":[1,3,0,2],"linkMsg":"something 바로 뒤에 shiny가 와요. in the water는 장소를 알려 줘요.","demo3":"영어에서는 something이 먼저 와요.","demo4":"shiny는 something 바로 뒤에 붙어요. in the water는 장소를 알려 줘요.","hh":["누가 찾았나요? '알렉스는'부터 찾아봐요.","다음은 '찾았어요'(found). 그다음 무언가, 그다음 어떤 것인지."]},"u-loud":{"ko":"나는 밖에서 시끄러운 무언가를 들었어요.","given":["loud","outside","I","heard"],"accept":["I heard something loud outside.","Outside, I heard something loud."],"prompt":"주어진 말을 모두 쓰고, 낱말 하나만 더해 한 문장으로 쓰세요.","fb1":"누가 → 하는 일 → 무언가 → 어떤 것인지 순서예요.","fb2":"'무언가'는 something이에요. something 뒤에 loud를 붙여 보세요.","ok":"맞았어요! something 뒤에 loud를 붙였어요.","answer":"I heard something loud outside."}},"SEQ":[{"id":"U1","kind":"scene","title":"장면"},{"id":"U2","kind":"link","title":"문장과 뜻 연결","sent":"u-base"},{"id":"U3","kind":"demo","title":"덩어리 옮기기","sent":"u-base"},{"id":"U4","kind":"blank","title":"빈칸 하나 고르기"},{"id":"U5","kind":"arrange","layer":"A","title":"혼자 놓아 보기","sent":"u-base"},{"id":"brk1","kind":"break"},{"id":"U6","kind":"check","layer":"B","title":"다른 날 혼자 놓기","sent":"u-base"},{"id":"U7","kind":"practice","noDemo":true,"title":"원하는 문장 연습","sent":"u-funny"},{"id":"U8","kind":"practice","write":true,"title":"마시는 문장 연습","sent":"u-woman"},{"id":"U9","kind":"arrange","layer":"C","title":"처음 보는 문장","sent":"u-alex"},{"id":"brk2","kind":"break"},{"id":"U10","kind":"write","layer":"C","firstOfDay":true,"title":"혼자 문장 쓰기","sent":"u-loud"},{"id":"U11","kind":"choose","title":"본문에서 찾기"},{"id":"brk3","kind":"break"},{"id":"U12","kind":"exam","title":"시험처럼 풀기"},{"id":"END","kind":"end"}],"A":"U5","B":"U6","W":"U10","WS":"u-loud","CA":["U9"],"LAST":"U11","XM":"U12","XB":false,"CH":{"U11":["U11a","U11b"]},"Q":{"U11a":{"lead":"앵거스 이야기의 끝부분이에요. 질문의 답이 들어 있는 문장을 고르세요.","q":"What are the villagers all wearing now?","opts":["Just then, people rushed into the store.","The store was crowded with customers.","Now the villagers are all wearing warm socks with red stripes.","Oh, dogs and cats are, too!"],"answer":3,"expl":"③이에요. 질문은 지금 마을 사람들이 신고 있는 것을 물어요. ④는 개와 고양이도 그렇다는 말이에요. warm은 socks 앞에 와요(warm socks). something에는 warm이 뒤에 붙어요(something warm).","kind":"text","title":"본문에서 찾기","gloss":"마을 사람들은 지금 모두 무엇을 신고 있나요?"},"U11b":{"lead":"어법에 맞는 것을 고르세요.","q":"The teacher said ______ in the class.","opts":["interesting something","something interesting"],"answer":2,"expl":"something interesting이에요. something 뒤에 interesting을 붙여요.","kind":"grammar","title":"알맞은 말 고르기"}},"exam":{"ko":"다음 날, 참새들은 따뜻한 무언가를 신고 있었어요.","tiles":["warm","the sparrows","something","The next day,","wearing","were"],"answer":["The next day,","the sparrows","were","wearing","something","warm"],"prompt":"우리말에 맞게 덩어리를 순서대로 놓으세요.","zones":[[1,1],[2,4],[5,6]],"hints":["'다음 날'(The next day,)부터 놓아 봐요.","다음은 누가(the sparrows), 그다음 하는 일(were wearing).","'따뜻한 무언가'는 something을 먼저 놓고 warm을 뒤에 붙여요."],"okFirst":"맞아요! 교과서 문장을 혼자 놓았어요.","okHelp":"맞아요. 문장을 완성했어요.","nameLine":"교과서에서는 이런 말을 '-thing + 형용사'라고 불러요. something + 어떤 것인지."},"blank":{"stem":"The sparrows were wearing ［　　］.","tiles":["warm something","something warm"],"answer":"something warm","prompt":"방금 본 교과서 문장을 떠올려 보세요. '따뜻한 무언가'를 영어로 어떻게 썼나요?","ok":"맞아요. something 뒤에 warm을 붙여요.","fb":{"warm something":"우리말 순서대로 놓았어요. 영어는 something을 먼저 쓰고 warm을 뒤에 붙여요."},"sent":"u-base"},"scene":{"cap":"추운 겨울, 참새들은 발이 시렸어요. 다음 날, 참새들은 따뜻한 무언가를 신고 있었어요.","img":"img/E4_u1_sparrow_socks.png","alt":"눈 덮인 나뭇가지에 앉은 참새 두 마리가 발에 빨간 줄무늬 작은 양말을 신고 있는 장면"},"kid":{"link.lead":"덩어리를 탭하면 뜻이 같이 켜져요.","U7.lead":"이번엔 '원해요'. 자리는 똑같아요 — 누가, 하는 일, 무언가, 어떤 것인지.","U8.lead":"이번엔 '마시고 있어요'. 자리는 똑같아요."}};
   const C5={"TR":5,"TAG":"E5","tagl":"e5","name":"넷째","done":"넷째 묶음을 모두 마쳤어요.","L":"V","PX":"v","KEY":"pa_english_2026_final_e5_v1","LOG":"quiz_logs_eng_fin_e5","CONCEPT":"eng_fin-E5","LESSON":"eng_fin_e5","MARK":"e5v:1","S":{"v-base":{"en":["These","are","the socks","that I want"],"ko":"이것들이 내가 원하는 그 양말이에요.","ko4":["이것들이","이에요","그 양말","내가 원하는"],"koOrder":[0,3,2,1],"mix":[2,0,3,1],"linkMsg":"something warm처럼, '내가 원하는'이 the socks 뒤에 와요.","demo3":"그 양말(the socks)이 먼저 와요.","demo4":"'내가 원하는'은 the socks 뒤에 붙어요. 내가 원하는 건 앞에서 말한 양말이에요. 그래서 want 뒤에 them을 또 쓰지 않아요.","hh":["'이것들이'부터 찾아봐요.","다음은 '이에요'(are). 그다음 the socks, 그다음 어떤 양말인지."]},"v-peter":{"en":["Peter","is","a friend","who I can trust"],"ko":"피터는 내가 믿을 수 있는 친구예요.","ko4":["피터는","예요","친구","내가 믿을 수 있는"],"koOrder":[0,3,2,1],"mix":[3,1,0,2],"linkMsg":"'내가 믿을 수 있는'이 a friend 뒤에 와요.","hh":["'피터는'부터 찾아봐요.","다음은 '예요'(is). 그다음 a friend, 그다음 어떤 친구인지."]},"v-game":{"en":["This","is","the computer game","which Zoe enjoys"],"ko":"이것은 조이가 즐기는 그 컴퓨터 게임이에요.","ko4":["이것은","이에요","그 컴퓨터 게임","조이가 즐기는"],"koOrder":[0,3,2,1],"mix":[3,0,2,1],"accept":["This is the computer game which Zoe enjoys.","This is the computer game that Zoe enjoys."],"wfb1":"덩어리 순서대로 써 봐요: 이것은 → 이에요 → 그 컴퓨터 게임 → 조이가 즐기는.","hh":["'이것은'부터 찾아봐요.","다음은 '이에요'(is). 그다음 the computer game, 그다음 어떤 게임인지."]},"v-bike":{"en":["I","found","the bike","which Jayden lost last week"],"ko":"나는 제이든이 지난주에 잃어버린 그 자전거를 찾았어요.","ko4":["나는","찾았어요","그 자전거를","제이든이 지난주에 잃어버린"],"koOrder":[0,3,2,1],"mix":[2,0,3,1],"linkMsg":"'제이든이 지난주에 잃어버린'이 the bike 뒤에 와요.","demo3":"그 자전거(the bike)가 먼저 와요.","demo4":"'제이든이 지난주에 잃어버린'은 the bike 뒤에 붙어요.","hh":["누가 찾았나요? '나는'부터 찾아봐요.","다음은 '찾았어요'(found). 그다음 the bike, 그다음 어떤 자전거인지."]},"v-fountain":{"en":["It","is","a water fountain","that everybody can use"],"ko":"그것은 모든 사람이 쓸 수 있는 식수대예요.","ko4":["그것은","예요","식수대","모든 사람이 쓸 수 있는"],"koOrder":[0,3,2,1],"mix":[2,0,3,1],"linkMsg":"'모든 사람이 쓸 수 있는'이 a water fountain 뒤에 와요.","demo3":"식수대(a water fountain)가 먼저 와요.","demo4":"'모든 사람이 쓸 수 있는'은 a water fountain 뒤에 붙어요.","hh":["'그것은'부터 찾아봐요.","다음은 '예요'(is). 그다음 a water fountain, 그다음 어떤 식수대인지."]},"v-toys":{"ko":"나는 더 이상 쓰지 않는 장난감이 좀 있어요.","given":["I don't use anymore","I have","some toys"],"accept":["I have some toys that I don't use anymore.","I have some toys which I don't use anymore."],"prompt":"세 덩어리를 나누지 말고, 낱말 하나만 더해 한 문장으로 쓰세요.","fb1":"some toys 다음에 '어떤 장난감인지'가 와요. 그 말 앞에 낱말 하나를 넣어요.","fb2":"some toys 뒤에 that을 넣어 보세요. 물건이라 which도 돼요.","ok":"맞았어요! 장난감 뒤에 어떤 장난감인지 붙였어요.","answer":"I have some toys that I don't use anymore.","omit":"I have some toys I don't use anymore.","fbOmit":"영어로는 이렇게도 말해요. 이번 문제에서는 낱말 하나를 더해 보세요.","fbWho":"who는 사람 뒤에 써요. 장난감 뒤에는 that이나 which를 써요.","who":" some toys who ","apos":{"word":"don't","forms":["dont","don‘t","don＇t"],"line":"don't에는 작은따옴표(')가 들어가요."}}},"SEQ":[{"id":"V1","kind":"scene","title":"장면"},{"id":"V2","kind":"link","title":"문장과 뜻 연결","sent":"v-base"},{"id":"V3","kind":"demo","title":"덩어리 옮기기","sent":"v-base"},{"id":"V4","kind":"blank","title":"빈칸 하나 고르기"},{"id":"V5","kind":"arrange","layer":"A","title":"혼자 놓아 보기","sent":"v-base"},{"id":"brk1","kind":"break"},{"id":"V6","kind":"check","layer":"B","title":"다른 날 혼자 놓기","sent":"v-base"},{"id":"V7","kind":"practice","noDemo":true,"title":"사람 문장 연습","sent":"v-peter"},{"id":"V8","kind":"practice","write":true,"title":"물건 문장 연습","sent":"v-game"},{"id":"V9","kind":"arrange","layer":"C","title":"처음 보는 문장","sent":"v-bike"},{"id":"brk2","kind":"break"},{"id":"V10","kind":"write","layer":"C","firstOfDay":true,"title":"혼자 문장 쓰기","sent":"v-toys"},{"id":"V11","kind":"arrange","layer":"C","title":"처음 보는 문장","sent":"v-fountain"},{"id":"V12","kind":"choose","title":"본문에서 찾기"},{"id":"V13","kind":"choose","title":"알맞은 말 고르기"},{"id":"brk3","kind":"break"},{"id":"V14","kind":"exam","title":"시험처럼 풀기"},{"id":"END","kind":"end"}],"A":"V5","B":"V6","W":"V10","WS":"v-toys","CA":["V9","V11"],"LAST":"V13","XM":"V14","XB":true,"CH":{"V12":["V12a","V12b","V12c"],"V13":["V13a","V13b"]},"Q":{"V12a":{"lead":"앵거스 이야기 가운데 부분이에요. 질문의 답이 들어 있는 문장을 고르세요.","q":"What did people do as soon as they saw the sparrow socks?","opts":["They were wearing cute socks with red stripes!","As soon as people saw the socks, they hurried to the department store.","But they couldn't find the same socks anywhere.","Someone took all of our wool."],"answer":2,"expl":"②예요. 사람들은 양말을 보자마자 백화점으로 서둘러 갔어요. ③은 그 뒤에 일어난 일이에요.","kind":"text","gloss":"사람들은 참새 양말을 보자마자 무엇을 했나요?"},"V12b":{"lead":"사람들이 백화점에서 한 말이에요.","sent":"We want the socks that the sparrows are wearing.","q":"사람들이 원한 양말은 어떤 양말이에요?","opts":["참새들이 신고 있는 양말","백화점에서 파는 양말"],"answer":1,"expl":"①이에요. the socks 뒤의 that the sparrows are wearing이 어떤 양말인지 알려 줘요.","kind":"meaning"},"V12c":{"lead":"봉사 활동 홍보 글의 한 문장이에요.","sent":"It's a volunteer project that any student can join.","q":"이 봉사 활동에는 누가 참여할 수 있어요?","opts":["어떤 학생이든","동아리 학생만"],"answer":1,"expl":"①이에요. that any student can join이 어떤 프로젝트인지 알려 줘요.","kind":"meaning"},"V13a":{"lead":"빈칸에 알맞은 말을 고르세요.","q":"Isabella is the singer ______ he loves.","opts":["which","who"],"answer":2,"expl":"who예요. the singer는 사람이라 who나 that을 써요. which는 물건 뒤에 써요.","kind":"grammar"},"V13b":{"lead":"어법에 맞는 것을 고르세요.","q":"The pictures ______ last week were amazing.","opts":["I took which","which I took"],"answer":2,"expl":"which I took예요. which를 먼저 쓰고, 그다음 누가(I), 하는 일(took).","kind":"grammar"},"V14b":{"kind":"box","lead":"보기마다 어법에 맞는지 따져 보고, 어법에 맞는 문장을 모두 담은 번호를 고르세요.","items":{"A":{"s":"There's something special in the box.","ok":true,"src":"There's something special in the box.","err":null},"B":{"s":"Did you see strange anything?","ok":false,"src":"Did you see anything strange?","err":"thing-order"},"C":{"s":"The woman who he met yesterday knew Sam.","ok":true,"src":"The woman who he met yesterday knew Sam.","err":null},"D":{"s":"This is the computer game who Zoe enjoys.","ok":false,"src":"This is the computer game which Zoe enjoys.","err":"rel-person-thing"},"E":{"s":"The movie we watched which last night was interesting.","ok":false,"src":"The movie which we watched last night was interesting.","err":"rel-order"}},"options":[["A","D"],["B","C"],["A","C"],["A","C","E"],["B","D","E"]],"answer":3,"expl":"③ (A)·(C)예요. (B) anything 뒤에 strange를 붙여요(anything strange). (D) 게임은 물건이라 who가 아니라 which나 that이에요. (E) which를 먼저, 그다음 we watched예요(which we watched)."}},"exam":{"ko":"우리는 참새들이 신고 있는 그 양말을 원해요.","tiles":["the sparrows","want","wearing","the socks","We","that","are"],"answer":["We","want","the socks","that","the sparrows","are","wearing"],"prompt":"우리말에 맞게 덩어리를 순서대로 놓으세요.","zones":[[1,2],[3,3],[4,7]],"hints":["누가 원하나요? We부터 놓아 봐요.","want 다음은 무엇(the socks)이에요.","'참새들이 신고 있는'은 the socks 뒤에 that, 그다음 the sparrows are wearing이에요."],"okFirst":"맞아요! 교과서 문장을 혼자 놓았어요.","okHelp":"맞아요. 문장을 완성했어요.","nameLine":"교과서에서는 이 that을 '목적격 관계대명사'라고 불러요. the socks + that + 누가 + 하는 일."},"blank":{"stem":"These are the socks ［　　］.","tiles":["I want that","that I want"],"answer":"that I want","prompt":"방금 본 교과서 문장을 떠올려 보세요. '내가 원하는'을 영어로 어떻게 썼나요?","ok":"맞아요. that을 먼저, 그다음 I want.","fb":{"I want that":"that이 맨 앞이에요. that 다음에 누가(I), 그다음 하는 일(want)."},"sent":"v-base"},"scene":{"cap":"참새들이 양말을 가게에 돌려주자 사람들이 몰려왔어요. 누군가 말했어요. \"드디어! 이게 내가 원하는 양말이에요!\""},"kid":{"link.lead":"덩어리를 탭하면 뜻이 같이 켜져요.","V7.lead":"이번엔 친구, 사람이에요. 사람 뒤에는 that 대신 who를 써도 돼요.","V8.lead":"이번엔 게임, 물건이에요. 물건 뒤에는 that 대신 which를 써도 돼요."}};
+  // v216: E3·E6 대화·본문 화면 자료 — 원고 v1.3 부록 A(version E3E6_v1.3)를 build_v216.py가 그대로 옮긴 것(손으로 고치지 않는다 · 후보 sim이 원고와 대조).
+  const C3={"tag":"E3","letter":"M","name":"6과 대화·본문","lesson":"Lesson 6. Use Smart, Live Safe","sessions":[{"no":1,"title":"대화 — 순서를 알려 주는 말 · 잊지 말라는 말","screens":[{"id":"M1","kind":"read","title":"대화 읽기","src":"p.169 LISTEN AND TALK A-1","lead":"자전거 빌리는 방법을 묻고 답해요. 줄마다 뜻을 같이 읽어 보세요.","lines":[{"who":"W","en":"Excuse me, how can I use this bike?","ko":"실례합니다, 이 자전거는 어떻게 쓰나요?"},{"who":"M","en":"It's simple. First, sign up for our app. Then, add your credit card.","ko":"간단해요. 먼저, 우리 앱에 가입하세요. 그다음, 신용 카드를 등록하세요."},{"who":"W","en":"Umm, okay. I did. What's next?","ko":"음, 네. 했어요. 다음은요?"},{"who":"M","en":"Lastly, tag your phone on the bike.","ko":"마지막으로, 휴대폰을 자전거에 대세요."},{"who":"W","en":"Oh, it worked.","ko":"오, 됐어요."}],"bold":["First","Then","Lastly"],"note":"First(먼저) → Then(그다음) → Lastly(마지막으로). 순서를 알려 주는 말이에요.","button":"다 읽었어요"},{"id":"M2","kind":"choose","title":"마지막에 하는 일","src":"p.169 A-1 · p.101 위 '열거하기'","lead":"자전거 빌리는 순서예요.","block":[{"who":"","en":"First, sign up for our app.","ko":""},{"who":"","en":"Then, add your credit card.","ko":""},{"who":"","en":"Lastly, tag your phone on the bike.","ko":""}],"q":"맨 마지막에 하는 일은 무엇인가요?","opts":["앱에 가입해요","신용 카드를 등록해요","휴대폰을 자전거에 대요"],"answer":3,"expl":"③이에요. Lastly는 '마지막으로'예요. 그 뒤의 tag your phone on the bike가 마지막에 하는 일이에요."},{"id":"M3","kind":"order","title":"순서대로 놓기","src":"p.169 A-3","lead":"햄버거 주문 기계를 쓰는 방법이에요. 순서를 알려 주는 말을 보고 순서대로 놓으세요.","tiles":[{"key":"a","en":"First, select your hamburger on the screen.","ko":"먼저, 화면에서 햄버거를 고르세요."},{"key":"b","en":"Second, choose your side dish and drink.","ko":"둘째로, 사이드 메뉴와 음료를 고르세요."},{"key":"c","en":"Then, pay on the next page.","ko":"그다음, 다음 화면에서 계산하세요."}],"show":["c","a","b"],"answer":["a","b","c"],"hints":["First로 시작하는 줄을 맨 앞에 놓아요.","Second는 '둘째로'예요. First 다음에 와요."],"ok":"맞아요. First → Second → Then 순서예요.","ko_after":true},{"id":"M4","kind":"choose","title":"잊지 말라고 한 일","src":"p.169 A-2 · p.101 위 '상기시키기'","lead":"버스를 기다리는 엄마와 아들의 대화예요.","block":[{"who":"B","en":"The name of the stop is National Science Museum, right?","ko":""},{"who":"W","en":"Yes, don't forget to prepare your bus card.","ko":""},{"who":"B","en":"Oh, I got it.","ko":""}],"words":"stop 정류장 · prepare 준비하다","q":"엄마가 잊지 말라고 한 일은 무엇인가요?","opts":["정류장 이름을 외우는 것","버스 카드를 준비하는 것","국립과학관에 가는 것"],"answer":2,"expl":"②예요. don't forget to ~는 '~하는 것을 잊지 마'예요. 잊지 말라고 한 일은 to 뒤의 prepare your bus card(버스 카드를 준비하다)예요."},{"id":"M5","kind":"choose","title":"대화 빈칸","src":"p.169 B","lead":"아빠가 에어프라이어 쓰는 법을 알려 줘요. 빈칸에 알맞은 말을 고르세요.","block":[{"who":"Dad","en":"Lastly, set the time to 20 minutes and press the start button.","ko":""},{"who":"Lily","en":"Oh, it's easy.","ko":""},{"who":"Dad","en":"Right. ______ use oven gloves when you take them out.","ko":""}],"words":"oven gloves 오븐 장갑 · take ~ out ~을 꺼내다","q":"빈칸에 들어갈 말을 고르세요.","opts":["Don't forget to","What's next?","I got it."],"answer":1,"expl":"①이에요. '꺼낼 때 오븐 장갑 끼는 것을 잊지 마'라는 말이에요. 잊지 말라고 할 때 Don't forget to ~를 써요."}]},{"no":2,"title":"본문 — 벨라에게 일어난 일 · 글을 쓴 까닭 · 답글의 조언","screens":[{"id":"M6","kind":"read","title":"글 읽기","src":"p.106 remove_all_plz 2~5행","lead":"벨라가 올린 글이에요. 무슨 일이 있었는지 읽어 보세요.","caption":"지난 금요일, 벨라는 남동생이 농구하는 걸 봤어요.","lines":[{"who":"","en":"He was playing really well, so I took a picture of him.","ko":"남동생이 정말 잘해서, 나는 남동생의 사진을 찍었어요."},{"who":"","en":"Then I shared it on my social media.","ko":"그러고 나서 그 사진을 내 소셜 미디어에 올렸어요."},{"who":"","en":"Over the weekend, something went wrong.","ko":"주말 동안, 뭔가 잘못됐어요."},{"who":"","en":"Someone made a copy of the picture with bad comments.","ko":"누군가 그 사진을 복사해서 나쁜 댓글을 달았어요."},{"who":"","en":"The copy was spread here and there, and I was so embarrassed.","ko":"그 복사본이 여기저기 퍼졌고, 나는 너무 창피했어요."}],"button":"다 읽었어요"},{"id":"M7","kind":"choose_text","title":"글에서 찾기","src":"p.106 (질문은 Cowork 작성)","lead":"벨라의 글 일부예요. 질문의 답이 들어 있는 문장을 고르세요.","q":"What went wrong over the weekend?","gloss":"주말 동안 무엇이 잘못됐나요?","opts":["He was playing really well, so I took a picture of him.","Then I shared it on my social media.","Someone made a copy of the picture with bad comments.","I apologized to him, and I deleted my post immediately."],"answer":3,"expl":"③이에요. 누군가 사진을 복사해서 나쁜 댓글을 달았어요. ①과 ②는 그 전에 벨라가 한 일이에요."},{"id":"M8","kind":"order","title":"일어난 순서","src":"p.108 AFTER WE READ B(위 카드, 빈칸을 채운 문장)","lead":"벨라에게 일어난 일을 순서대로 놓으세요.","tiles":[{"key":"a","en":"I shared a picture of my brother on my social media.","ko":"나는 남동생 사진을 소셜 미디어에 올렸어요."},{"key":"b","en":"Someone made a copy of the picture with bad comments.","ko":"누군가 그 사진을 복사해서 나쁜 댓글을 달았어요."},{"key":"c","en":"I wanted to remove all the copies.","ko":"나는 복사본을 모두 지우고 싶었어요."},{"key":"d","en":"Happy Digital Laundry removed them online.","ko":"Happy Digital Laundry가 온라인의 복사본을 지웠어요."}],"show":["c","a","d","b"],"answer":["a","b","c","d"],"hints":["맨 처음은 벨라가 사진을 올린 일이에요.","지우고 싶어진 것은 복사본이 퍼진 다음이에요."],"ok":"맞아요. 올렸다 → 복사본이 생겼다 → 지우고 싶었다 → 지워 주었다.","ko_after":true},{"id":"M9","kind":"choose","title":"글을 쓴 까닭","src":"p.106 remove_all_plz 7~8행 · p.104 Read Smart(글의 목적 파악하며 읽기)","lead":"벨라의 글 끝부분이에요.","block":[{"who":"","en":"However, the copies still remain online.","ko":""},{"who":"","en":"I want to remove them all.","ko":""},{"who":"","en":"Please help me.","ko":""}],"words":"remain 남아 있다 · remove 지우다","q":"벨라가 이 글을 올린 까닭은 무엇인가요?","opts":["복사본 지우는 것을 도와 달라고","남동생의 농구 실력을 자랑하려고","사진 찍는 법을 알려 주려고"],"answer":1,"expl":"①이에요. 글의 끝에 Please help me.(도와주세요.)라고 썼어요. 복사본을 모두 지우고 싶어서 도움을 구하는 글이에요."},{"id":"M10","kind":"choose","title":"답글의 조언","src":"p.106 Happy_Digital_Laundry 3~4행 · p.108 AFTER WE READ A(Ryan)","lead":"Happy Digital Laundry가 벨라에게 쓴 답글의 끝부분이에요.","block":[{"who":"","en":"When you share things online, be careful.","ko":""},{"who":"","en":"Remember that sharing something online is easy, but removing it is hard.","ko":""}],"words":"share 올리다 · careful 조심하는 · easy 쉬운 · hard 어려운","q":"답글을 읽은 친구가 이렇게 말했어요. 맞으면 ○, 틀리면 ×를 고르세요.\n“Removing something online is easy.”","opts":["○","×"],"answer":2,"expl":"×예요. 답글은 온라인에 올리기는 쉽지만(easy), 지우기는 어렵다(hard)고 했어요."}]}],"exam":{"id":"M11","title":"시험처럼 풀기","items":[{"key":"M11a","kind":"dialog_order","src":"p.101 Talk Together 예시 대화","lead":"대화가 자연스럽게 이어지도록 (A)~(C)를 순서대로 놓은 것을 고르세요.","frame":[{"who":"A","en":"Do you know how to cook tomato spaghetti?","ko":""},{"who":"B","en":"( ㉠ )","ko":""},{"who":"A","en":"What's next?","ko":""},{"who":"B","en":"( ㉡ )","ko":""},{"who":"A","en":"Wow, it's easy.","ko":""},{"who":"B","en":"( ㉢ )","ko":""},{"who":"A","en":"I got it.","ko":""}],"box":{"A":"Don't forget to put some cheese on it. That's the key.","B":"Sure. First, cook spaghetti noodles.","C":"Then, mix them with tomato sauce, and add a little salt."},"opts":["(A) – (B) – (C)","(A) – (C) – (B)","(B) – (A) – (C)","(B) – (C) – (A)","(C) – (B) – (A)"],"answer":4,"expl":"④예요. First(먼저)가 맨 앞, Then(그다음)이 What's next? 뒤, Don't forget to ~(잊지 마)가 마지막이에요."},{"key":"M11b","kind":"cannot_answer","src":"p.106 remove_all_plz 2~5행(M6에서 읽은 줄) · 질문 다섯 개는 Cowork 작성","lead":"벨라가 남동생의 사진에 대해 쓴 글의 일부예요. 글을 읽고 답할 수 없는 질문을 고르세요.","passage":["He was playing really well, so I took a picture of him.","Then I shared it on my social media.","Over the weekend, something went wrong.","Someone made a copy of the picture with bad comments.","The copy was spread here and there, and I was so embarrassed."],"opts":["Why did Bella take a picture of her brother?","Where did Bella share the picture?","How many people saw the copy?","When did something go wrong?","How did Bella feel?"],"answer":3,"expl":"③이에요. 복사본이 여기저기 퍼졌다고만 했고, 몇 명이 봤는지는 글에 없어요. ① 남동생이 정말 잘해서 ② 소셜 미디어에 ④ 주말 동안 ⑤ 너무 창피했어요."}]}};
+  const C6={"tag":"E6","letter":"N","name":"8과 대화·본문","lesson":"Lesson 8. The Magic of Giving","sessions":[{"no":1,"title":"대화 — 도와주겠다는 말 · 고맙다는 말","screens":[{"id":"N1","kind":"read","title":"대화 읽기","src":"p.171 LISTEN AND TALK A-1 1~4번째 대사","lead":"무거운 책을 든 민준이에게 루시가 말을 걸어요. 줄마다 뜻을 같이 읽어 보세요.","lines":[{"who":"G","en":"Hey, Minjun, those books look so heavy. Can I give you a hand?","ko":"민준아, 그 책들 정말 무거워 보여. 내가 도와줄까?"},{"who":"B","en":"Thank you, Lucy. You're so kind!","ko":"고마워, 루시. 넌 정말 친절하구나!"},{"who":"G","en":"No problem. Why are you carrying so many books?","ko":"천만에. 왜 그렇게 많은 책을 들고 가니?"},{"who":"B","en":"I'm going to sell them in a flea market and donate the money.","ko":"벼룩시장에서 팔아서 그 돈을 기부하려고 해."}],"bold":["Can I give you a hand?"],"note":"Can I give you a hand? = 도와줄까? 도와주겠다고 말할 때 써요.","button":"다 읽었어요"},{"id":"N2","kind":"choose","title":"말한 까닭","src":"p.171 A-1 · p.139 위 '도움 제안하기'","lead":"루시가 민준이에게 한 말이에요.","block":[{"who":"","en":"Can I give you a hand?","ko":""}],"q":"루시가 이 말을 한 까닭은 무엇인가요?","opts":["책을 빌리려고","책 드는 것을 도와주려고","손을 흔들어 인사하려고"],"answer":2,"expl":"②예요. Can I give you a hand?는 '도와줄까?'예요. 여기서 hand는 '도움'이에요."},{"id":"N3","kind":"choose_text","title":"대화에서 찾기","src":"p.171 A-1 (질문은 3번째 대사 Why are you carrying so many books?에서 — Cowork 작성)","lead":"루시와 민준이의 대화예요. 질문의 답이 들어 있는 문장을 고르세요.","q":"Why is Minjun carrying so many books?","gloss":"민준이는 왜 책을 많이 들고 가나요?","opts":["Hey, Minjun, those books look so heavy.","Thank you, Lucy. You're so kind!","I'm going to sell them in a flea market and donate the money."],"answer":3,"expl":"③이에요. 벼룩시장(flea market)에서 팔아서 그 돈을 기부(donate)하려고 해요."},{"id":"N4","kind":"choose","title":"대화 빈칸","src":"p.171 LISTEN AND TALK B 7~10번째 대사 · p.139 위 '감사 표현하기'","lead":"공연장 직원이 김 선생님을 도와줘요. 빈칸에 알맞은 말을 고르세요.","block":[{"who":"Mr. Kim","en":"Alright. Oops, the ground is very slippery.","ko":""},{"who":"Staff","en":"Can I give you a hand? I can push your wheelchair to the waiting room.","ko":""},{"who":"Mr. Kim","en":"______","ko":""},{"who":"Staff","en":"You're welcome.","ko":""}],"words":"slippery 미끄러운 · push 밀다 · waiting room 대기실","q":"빈칸에 들어갈 말을 고르세요.","opts":["Can I give you a hand?","I really appreciate your help.","Where is the waiting room?"],"answer":2,"expl":"②예요. 도움을 받았으니 고맙다고 말해요. I really appreciate your help. = 도와줘서 정말 고마워요. 그 말에 You're welcome.(천만에요.)이라고 답했어요."},{"id":"N5","kind":"choose","title":"상황에 맞는 말","src":"p.139 Talk Together(예시 대화의 틀 + 그림 카드 'cannot push this heavy cart alone' · 'push the cart with you')","lead":"친구가 무거운 카트 때문에 힘들어해요. 빈칸에 알맞은 말을 고르세요.","block":[{"who":"A","en":"Are you okay?","ko":""},{"who":"B","en":"I cannot push this heavy cart alone.","ko":""},{"who":"A","en":"______ I can push the cart with you.","ko":""},{"who":"B","en":"I really appreciate your help.","ko":""}],"words":"cart 카트 · alone 혼자","q":"빈칸에 들어갈 말을 고르세요.","opts":["Can I give you a hand?","I really appreciate your help.","You're welcome."],"answer":1,"expl":"①이에요. 친구가 힘들어할 때 '도와줄까?' 하고 묻는 말이 Can I give you a hand?예요."}]},{"no":2,"title":"본문 Sparrow Socks — 까닭 찾기 · 사건 순서","screens":[{"id":"N6","kind":"read","title":"글 읽기","src":"p.144 7~13행","lead":"앵거스가 참새들에게 양말을 만들어 준 이야기예요.","caption":"어느 추운 겨울 아침, 앵거스는 친구 참새 브루스의 발이 시린 걸 알았어요.","lines":[{"who":"","en":"After the store closed for the night, Angus sat in front of the sock machine.","ko":"가게가 문을 닫은 밤, 앵거스는 양말 기계 앞에 앉았어요."},{"who":"","en":"Soon, a tiny pair of socks popped out.","ko":"곧, 아주 작은 양말 한 켤레가 튀어나왔어요."},{"who":"","en":"Warm and soft winter socks with red stripes!","ko":"따뜻하고 부드러운, 빨간 줄무늬 겨울 양말이었어요!"},{"who":"","en":"Angus made more and more socks because he knew other sparrows were shaking in the cold weather, too.","ko":"앵거스는 양말을 더, 더 만들었어요. 다른 참새들도 추운 날씨에 떨고 있다는 걸 알았기 때문이에요."},{"who":"","en":"But he didn't realize that he used up all the wool in the machine.","ko":"하지만 기계의 털실을 다 써 버린 줄은 몰랐어요."}],"button":"다 읽었어요"},{"id":"N7","kind":"choose","title":"까닭 찾기","src":"p.144 10~12행","lead":"방금 읽은 문장이에요.","block":[{"who":"","en":"Angus made more and more socks because he knew other sparrows were shaking in the cold weather, too.","ko":""}],"q":"앵거스가 양말을 더 많이 만든 까닭은 무엇인가요?","opts":["가게에 손님이 많아져서","다른 참새들도 추위에 떨고 있어서","아버지가 만들라고 해서"],"answer":2,"expl":"②예요. because(~ 때문에) 뒤가 까닭이에요. other sparrows were shaking in the cold weather = 다른 참새들이 추운 날씨에 떨고 있었다."},{"id":"N8","kind":"choose_text","title":"글에서 찾기","src":"p.146 1~5행 (질문은 p.148 B-3에서 — Cowork 작성)","caption":"사람들은 참새 양말을 사고 싶어 했지만 어디서도 찾을 수 없었어요. 가게의 털실은 다 떨어졌어요.","lead":"브루스와 다른 참새들이 나눈 말이에요. 질문의 답이 들어 있는 문장을 고르세요.","q":"Why did Bruce want to return the socks?","gloss":"브루스는 왜 양말을 돌려주려고 했나요?","opts":["We need to return the socks.","We like these socks.","Angus is in trouble because of our socks.","Alright then."],"answer":3,"expl":"③이에요. 우리 양말 때문에(because of our socks) 앵거스가 곤란해졌어요(in trouble). ①은 하려는 일이고, 까닭은 ③이에요."},{"id":"N9","kind":"order","title":"일어난 순서","src":"p.148 AFTER WE READ B 1~4(빈칸을 채운 문장)","lead":"이야기에서 일어난 일을 순서대로 놓으세요.","tiles":[{"key":"a","en":"Angus made socks for Bruce and the other sparrows.","ko":"앵거스가 브루스와 다른 참새들에게 양말을 만들어 주었어요."},{"key":"b","en":"Villagers couldn't find the same socks anywhere.","ko":"마을 사람들은 같은 양말을 어디서도 찾을 수 없었어요."},{"key":"c","en":"The sparrows returned the socks because Angus was in trouble.","ko":"앵거스가 곤란해져서 참새들이 양말을 돌려주었어요."},{"key":"d","en":"Many customers came to Angus's father's store to buy the socks.","ko":"많은 손님이 양말을 사러 앵거스 아버지의 가게에 왔어요."}],"show":["b","d","a","c"],"answer":["a","b","c","d"],"hints":["맨 처음은 앵거스가 양말을 만든 일이에요.","손님이 가게에 온 것은 참새들이 양말을 돌려준 다음이에요."],"ok":"맞아요. 만들었다 → 사람들이 못 찾았다 → 참새들이 돌려주었다 → 손님이 왔다.","ko_after":true},{"id":"N10","kind":"choose","title":"가게에서 한 일","src":"p.146 6~7행 · p.146 Q6","lead":"참새들이 양말 가게로 날아갔어요.","block":[{"who":"","en":"The sparrows flew into the sock store and piled their socks on the table.","ko":""}],"words":"pile 쌓다","q":"참새들은 가게에 들어가서 무엇을 했나요?","opts":["양말을 탁자 위에 쌓았어요","양말을 손님들에게 팔았어요","새 양말을 만들었어요"],"answer":1,"expl":"①이에요. piled their socks on the table = 양말을 탁자 위에 쌓았다."}]}],"exam":{"id":"N11","title":"시험처럼 풀기","items":[{"key":"N11a","kind":"dialog_blank","src":"p.171 LISTEN AND TALK A-2 1~4번째 대사 (보기는 p.171 A-3·B의 대사)","lead":"대화의 빈칸에 들어갈 말로 알맞은 것을 고르세요.","frame":[{"who":"B","en":"Hey, Seoha. What are you doing?","ko":""},{"who":"G","en":"I'm looking for one of my drumsticks.","ko":""},{"who":"B","en":"(          )","ko":""},{"who":"G","en":"Thanks! I need it for our band's performance at the town festival later.","ko":""}],"opts":["I really appreciate your help.","Can I give you a hand?","You're welcome.","Sounds good!","Where is the waiting room?"],"answer":2,"expl":"②예요. 드럼 스틱을 찾는 친구에게 '도와줄까?' 하고 묻고, 친구가 Thanks!라고 답했어요."},{"key":"N11b","kind":"match","src":"p.148 AFTER WE READ A(①~④) · ⑤는 p.145 7~8행에서 Cowork 작성","lead":"Sparrow Socks의 내용을 바르게 이해한 것을 고르세요.","opts":["The sparrows had cute shoes.","Bruce sold socks to the sparrows.","Angus's father owned a department store.","The socks that Angus made for the sparrows had red stripes.","Villagers found the same socks at the department store."],"answer":4,"expl":"④예요. 앵거스가 참새들에게 만들어 준 양말에는 빨간 줄무늬가 있었어요. ① 신발이 아니라 양말 ② 브루스는 양말을 팔지 않았어요 ③ 아버지 가게는 양말을 만드는 작은 가게 ⑤ 사람들은 같은 양말을 어디서도 찾지 못했어요."}]}};
+  //  화면 ID → 자료(M1~N10은 회차 안 화면, M11a~N11b는 시험처럼 문항 · kind exam_item). 화면을 그릴 때 이것만 본다.
+  const RSCR=(()=>{const o={};for(const C of [C3,C6]){for(const s of C.sessions)for(const x of s.screens)o[x.id]={...x,unit:C.tag,no:s.no,stitle:s.title};for(const x of C.exam.items)o[x.key]={...x,id:x.key,unit:C.tag,exam:C.exam.id,etitle:C.exam.title};}return Object.freeze(o);})();
   const E4X=mkX(C4),E5X=mkX(C5);
   // 열림(원고 E4E5 §6): E4 = E2 순서 끝(T13)을 마침 · E5 = E4 순서 끝(U11)을 마침. 그 전에는 하루 배정·홈 카드·하루 끝이 지금(planJ) 그대로다.
   const e4Open=(st1,st2)=>e2Open(st1)&&!!st2&&st2.ptr>IDX2.T13;
@@ -1922,24 +1931,26 @@ const PA_ENGLISH_FINAL=(()=>{
   // 하루 배정(순수 함수, 원고 E4E5 §6 하루 순서 — E2 §6을 넓힘): 2 혼자 쓰기 C(T10 → U10 → V10, 그날 아무것도 하기 전·하나만) · 3 E1 S9 ·
   //  4 시험처럼(T14 → U12 → V14, 하루 하나·앞 묶음 먼저) · 5 재확인 E1 → E2 → E4 → E5 · 6 지금 묶음 순서(E4, U11을 마치면 같은 날 E5) · 7 이월 C E5 → E4 → E2 → E1.
   //  300초는 네 묶음이 함께 쓴다. 반환 항목: E1·E2는 지금 모양 그대로, E4는 track:4, E5는 track:5.
-  function planK(st1,st2,st4,st5,date){
-    if(!e4Open(st1,st2))return planJ(st1,st2,date);
+  function planK(st1,st2,st4,st5,date,g){
+    if(!e4Open(st1,st2))return planJ(st1,st2,date,g);
     const all=[st1,st2,st4,st5],o5=e5Open(st4);
-    if(all.some(s=>s.done.includes(date)))return {type:'stop',reason:'done'};
+    if(!(g&&g.extra)&&all.some(s=>s.done.includes(date)))return {type:'stop',reason:'done'};
     const act=all.some(s=>active(s,date));
-    if(act&&all.reduce((n,s)=>n+secOf(s,date),0)>=BUDGET)return {type:'stop',reason:'budget'};
-    if(!act){
+    if(g?(act||g.sec>0)&&g.sec>=BUDGET:act&&all.reduce((n,s)=>n+secOf(s,date),0)>=BUDGET)return {type:'stop',reason:'budget'};
+    const xk=k=>!g||!g.examKey||g.examKey===k;   // v216: 오늘 연 문법 시험처럼이 있으면 그 시험만(네 묶음 공통)
+    if(g&&(g.examOnly||g.eve)){const x=examStep(st1,st2,st4,st5,date,g);if(x)return x;if(g.examOnly&&(g.examKey||g.xs))return {type:'stop',reason:'exam'};}   // v216: planJ와 같음
+    if(g?g.first:!act){
       if(writeDue2(st2,date))return {type:'step',idx:IDX2.T10,track:2};
       if(E4X.writeDue(st4,date))return {type:'step',idx:E4X.IDX[E4X.W],track:4};
       if(o5&&E5X.writeDue(st5,date))return {type:'step',idx:E5X.IDX[E5X.W],track:5};
     }
-    if(s9Pending(st1)&&examReady(st1,date))return {type:'step',idx:IDX.S9};
+    if(s9Pending(st1)&&examReady(st1,date)&&xk('S9'))return {type:'step',idx:IDX.S9};
     const x1=s9Day(st1,date);
-    if(t14Due(st2,date)&&!x1)return {type:'step',idx:IDX2.T14,track:2};
+    if(t14Due(st2,date)&&!x1&&xk('T14'))return {type:'step',idx:IDX2.T14,track:2};
     const x2=x1||t14Day(st2,date);
-    if(E4X.examDue(st4,date)&&!x2)return {type:'step',idx:E4X.IDX[E4X.XM],track:4};
+    if(E4X.examDue(st4,date)&&!x2&&xk(E4X.XM))return {type:'step',idx:E4X.IDX[E4X.XM],track:4};
     const x4=x2||E4X.xDay(st4,date);
-    if(o5&&E5X.examDue(st5,date)&&!x4)return {type:'step',idx:E5X.IDX[E5X.XM],track:5};
+    if(o5&&E5X.examDue(st5,date)&&!x4&&xk(E5X.XM))return {type:'step',idx:E5X.IDX[E5X.XM],track:5};
     const d1=st1.b.filter(x=>x.last<date);if(d1.length)return {type:'b',sid:d1[0].sid};
     const d2=st2.b.filter(x=>x.last<date);if(d2.length)return {type:'b',sid:d2[0].sid,track:2};
     const d4=st4.b.filter(x=>x.last<date);if(d4.length)return {type:'b',sid:d4[0].sid,track:4};
@@ -1951,15 +1962,378 @@ const PA_ENGLISH_FINAL=(()=>{
     const c1=defDue(st1,date);if(c1)return {type:'dc',id:c1.id};
     return {type:'stop',reason:act?'break':e1Fin(st1)&&e2Fin(st2)&&E4X.fin(st4)&&E5X.fin(st5)?'end':'wait'};
   }
-  function advanceK(st1,st2,st4,st5,date){
+  function advanceK(st1,st2,st4,st5,date,g){
     for(let k=0;k<SEQ.length+SEQ2.length+E4X.SEQ.length+E5X.SEQ.length+8;k++){
-      const p=planK(st1,st2,st4,st5,date);if(p.type!=='skip')return {st1,st2,st4,st5,p};
+      const p=planK(st1,st2,st4,st5,date,g);if(p.type!=='skip')return {st1,st2,st4,st5,p};
       if(p.track===2)st2=deferAt2(st2,p.idx,date);else if(p.track===4)st4=E4X.deferAt(st4,p.idx,date);else if(p.track===5)st5=E5X.deferAt(st5,p.idx,date);else st1=deferAt(st1,p.idx,date);
     }
     return {st1,st2,st4,st5,p:{type:'stop',reason:'wait'}};
   }
   // 네 묶음의 풀던 화면(그날 연 미완료 문항) — E1 → E2 → E4 → E5.
-  function resumableK(st1,st2,st4,st5,date){if([st1,st2,st4,st5].some(s=>s.done.includes(date)))return null;return resumable(st1,date)||resumable2(st2,date)||E4X.resumable(st4,date)||E5X.resumable(st5,date);}
+  function resumableK(st1,st2,st4,st5,date,g){if(!(g&&g.extra)&&[st1,st2,st4,st5].some(s=>s.done.includes(date)))return null;return resumable(st1,date,g)||resumable2(st2,date,g)||E4X.resumable(st4,date,g)||E5X.resumable(st5,date,g);}
+  // ── v216: 기기별 기록 L(대화·본문 E3·E6 내용 진도 + 학습 회차 · 사양 v1.4 §3-3 · §3-6 · §3-7 · §6) — 순수 함수.
+  //  기준 구현 E3E6_tools/v1_4/ref_merge.js 12~130행을 build_v216.py가 글자 그대로 옮긴 것이다(손으로 고치지 않는다 — 후보 sim이 기준 구현과 대조한다).
+  const L=(()=>{
+const TOKEN=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/,MAXTOK=512,BUDGET=300,SLOTS=400; // 시간 칸 1초 · 토큰 하나에 400칸(6분 40초)
+const ORDER=['M1','M2','M3','M4','M5','M6','M7','M8','M9','M10','N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','M11a','M11b','N11a','N11b'];
+const KIND={M1:'read',M2:'choose',M3:'order',M4:'choose',M5:'choose',M6:'read',M7:'choose_text',M8:'order',M9:'choose',M10:'choose',
+  N1:'read',N2:'choose',N3:'choose_text',N4:'choose',N5:'choose',N6:'read',N7:'choose',N8:'choose_text',N9:'order',N10:'choose',M11a:'exam',M11b:'exam',N11a:'exam',N11b:'exam'};
+const UNIT_END=new Set(['M5','M10','N5','N10','N11b']),EXAM=new Set(['M11a','M11b','N11a','N11b']);
+const isOrder=id=>KIND[id]==='order',isRead=id=>KIND[id]==='read';
+const RANK={solo:0,help:1,shown:2},worst=rs=>rs.reduce((a,b)=>RANK[b]>RANK[a]?b:a);
+const D8=/^\d{8}$/,d8=d=>d.replace(/-/g,''),day8=x=>x.slice(0,4)+'-'+x.slice(4,6)+'-'+x.slice(6,8);
+const addDay=(d,k)=>new Date(Date.parse(d+'T00:00:00Z')+k*864e5).toISOString().slice(0,10);
+const okR=(id,r)=>isRead(id)?r==='read':isOrder(id)?r in RANK:(r==='ok'||r==='fail');
+// ── 회차 ID = 줄 경로. 첫 회차부터 종류를 이어 붙인 것(대화·본문 0 · 문법 1)을 16진으로. 같은 앞 회차 + 같은 종류 = 같은 ID, 앞 회차가 다르면 반드시 다른 ID.
+const HEX='0123456789abcdef';
+function idOf(path){const b=path.replace(/R/g,'0').replace(/G/g,'1'),p='0'.repeat((4-b.length%4)%4)+b;let h='';for(let i=0;i<p.length;i+=4)h+=HEX[parseInt(p.slice(i,i+4),2)];return path[path.length-1]+path.length+'-'+h;}
+function pathOf(id){const m=/^([RG])([1-9]\d{0,3})-([0-9a-f]+)$/.exec(typeof id==='string'?id:'');if(!m)return null;const n=+m[2];if(m[3].length!==Math.ceil(n/4))return null;
+  let b='';for(const c of m[3])b+=parseInt(c,16).toString(2).padStart(4,'0');if(/1/.test(b.slice(0,b.length-n)))return null;
+  const p=b.slice(b.length-n).replace(/0/g,'R').replace(/1/g,'G');return p[n-1]===m[1]?p:null;}
+const mkId=(pred,kind)=>idOf((pred?pathOf(pred):'')+kind);
+const predOf=id=>{const p=pathOf(id);return p&&p.length>1?idOf(p.slice(0,-1)):null;};
+const nOf=id=>pathOf(id).length,kindOf=id=>id[0];
+// ── 기록 모양. screens 첫 답 · tries 순서 놓기 시도(키 화면 또는 화면#재확인 번호) · sessions 회차 · opens 회차의 열린 화면 · checks 재확인(화면#번호) · ends 하루 끝 표시일 · time 시간 칸
+const empty=()=>({screens:{},tries:{},sessions:{},opens:{},checks:{},ends:{},time:{}});
+const clone=r=>({screens:{...r.screens},tries:Object.fromEntries(Object.entries(r.tries).map(([k,v])=>[k,{...v}])),sessions:Object.fromEntries(Object.entries(r.sessions).map(([k,v])=>[k,{...v}])),
+  opens:Object.fromEntries(Object.entries(r.opens).map(([k,v])=>[k,{...v}])),checks:{...r.checks},ends:{...r.ends},time:Object.fromEntries(Object.entries(r.time).map(([k,v])=>[k,Uint8Array.from(v)]))});
+const hexOf=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),bitsOf=h=>Uint8Array.from(h.match(/../g).map(x=>parseInt(x,16)));
+const pop=b=>{let n=0;for(let x of b)while(x){n+=x&1;x>>=1;}return n;};
+const orBits=(a,b)=>{const o=Uint8Array.from(a);for(let i=0;i<o.length;i++)o[i]|=b[i];return o;};
+function addTime(rec,sid,d,t0,t1){for(let s=Math.floor(t0);s<Math.ceil(t1);s++){const c=Math.floor(s/SLOTS),key=sid+'|'+d+'|'+c,b=rec.time[key]||(rec.time[key]=new Uint8Array(SLOTS/8));const i=s%SLOTS;b[i>>3]|=1<<(i&7);}}
+const ckey=(id,k)=>id+'#'+k,tkey=(id,k)=>k?id+'#'+k:id;
+function encode(rec){const t=['L.1'];
+  for(const [id,x] of Object.entries(rec.screens))t.push(`a.${id}.${x.r}.${d8(x.d)}`);
+  for(const [key,x] of Object.entries(rec.tries)){const [id,k]=key.split('#');t.push(`w.${id}.${k||0}.${x.w}.${x.h}.${d8(x.d)}`);}
+  for(const [sid,x] of Object.entries(rec.sessions))t.push(`s.${sid}.${d8(x.open)}.${x.done?1:0}`);
+  for(const [sid,x] of Object.entries(rec.opens))t.push(`o.${sid}.${x.pos}.${x.scr}.${x.k}.${d8(x.d)}`);
+  for(const [key,x] of Object.entries(rec.checks)){const [id,k]=key.split('#');t.push(`k.${id}.${k}.${x.r}.${d8(x.d)}.${x.sid}`);}
+  for(const d of Object.keys(rec.ends))t.push(`e.${d8(d)}`);
+  for(const [key,b] of Object.entries(rec.time)){if(!pop(b))continue;const [sid,d,c]=key.split('|');t.push(`t.${sid}.${d8(d)}.${c}.${hexOf(b)}`);}
+  return t.sort();}
+// 읽기: 모양이 틀린 토큰은 건너뛴다(예외를 던지지 않는다). 같은 기록 안의 겹침은 같은 기기 합치기(own)와 같은 규칙.
+function decode(tokens){let rec=empty();
+  for(const tk of Array.isArray(tokens)?tokens:[]){if(typeof tk!=='string'||!TOKEN.test(tk))continue;const p=tk.split('.'),x=empty();
+    if(p[0]==='a'&&p.length===4&&KIND[p[1]]&&okR(p[1],p[2])&&D8.test(p[3]))x.screens[p[1]]={r:p[2],d:day8(p[3])};
+    else if(p[0]==='w'&&p.length===6&&isOrder(p[1])&&/^[0-2]$/.test(p[2])&&/^[0-3]$/.test(p[3])&&/^[0-2]$/.test(p[4])&&D8.test(p[5]))x.tries[tkey(p[1],+p[2])]={w:+p[3],h:+p[4],d:day8(p[5])};
+    else if(p[0]==='s'&&p.length===4&&pathOf(p[1])&&D8.test(p[2])&&/^[01]$/.test(p[3]))x.sessions[p[1]]={open:day8(p[2]),done:p[3]==='1'};
+    else if(p[0]==='o'&&p.length===6&&pathOf(p[1])&&/^\d{1,3}$/.test(p[2])&&KIND[p[3]]&&/^[0-2]$/.test(p[4])&&D8.test(p[5]))x.opens[p[1]]={pos:+p[2],scr:p[3],k:+p[4],d:day8(p[5])};
+    else if(p[0]==='k'&&p.length===6&&KIND[p[1]]&&!isRead(p[1])&&/^[12]$/.test(p[2])&&okR(p[1],p[3])&&D8.test(p[4])&&pathOf(p[5]))x.checks[ckey(p[1],+p[2])]={r:p[3],d:day8(p[4]),sid:p[5]};
+    else if(p[0]==='e'&&p.length===2&&D8.test(p[1]))x.ends[day8(p[1])]=1;
+    else if(p[0]==='t'&&p.length===5&&pathOf(p[1])&&D8.test(p[2])&&/^\d{1,3}$/.test(p[3])&&/^[0-9a-f]{100}$/.test(p[4]))x.time[p[1]+'|'+day8(p[2])+'|'+(+p[3])]=bitsOf(p[4]);
+    else continue;
+    rec=own(rec,x);}
+  return rec;}
+// ── 같은 기기 합치기(own): 저장소의 기록(stored) + 이 탭이 가진 것(mine). 먼저 적힌 첫 답 · 재확인을 그대로 둔다(같은 기기는 선후를 안다 — 미확인으로 만들지 않음).
+function own(stored,mine){const o=clone(stored);
+  for(const [id,x] of Object.entries(mine.screens)){const s=o.screens[id];if(!s||x.d<s.d)o.screens[id]={...x};}
+  for(const [k,x] of Object.entries(mine.tries)){const s=o.tries[k];o.tries[k]=s?{w:Math.max(s.w,x.w),h:Math.max(s.h,x.h),d:x.d<s.d?x.d:s.d}:{...x};}
+  for(const [sid,x] of Object.entries(mine.sessions)){const s=o.sessions[sid];o.sessions[sid]=s?{open:x.open<s.open?x.open:s.open,done:s.done||x.done}:{...x};}
+  for(const [sid,x] of Object.entries(mine.opens)){const s=o.opens[sid];if(!s||x.pos>s.pos)o.opens[sid]={...x};}
+  for(const [k,x] of Object.entries(mine.checks)){const s=o.checks[k];if(!s||x.d<s.d)o.checks[k]={...x};}
+  for(const d of Object.keys(mine.ends))o.ends[d]=1;
+  for(const [k,b] of Object.entries(mine.time))o.time[k]=o.time[k]?orBits(o.time[k],b):Uint8Array.from(b);
+  for(const [sid,s] of Object.entries(o.sessions))if(s.done)delete o.opens[sid];
+  return o;}
+// ── 여러 기기 합치기(view, 순수 · 순서 무관): 받는 쪽이 모든 기기 기록(이 기기 것 포함)을 합친다.
+function view(recs){const V={screens:{},tries:{},sessions:{},opens:{},checks:{},ends:new Set(),time:{}};
+  for(const id of ORDER){const ev=[];
+    for(const r of recs){const a=r.screens[id],w=r.tries[id];
+      if(w){const t=V.tries[id]||(V.tries[id]={w:0,h:0});t.w=Math.max(t.w,w.w);t.h=Math.max(t.h,w.h);}
+      if(isOrder(id)){if(a)ev.push({d:w&&w.d<a.d?w.d:a.d,r:a.r,rd:a.d});else if(w&&(w.w>0||w.h>0))ev.push({d:w.d,r:'tried'});}
+      else if(a)ev.push({d:a.d,r:a.r,rd:a.d});}
+    if(!ev.length)continue;
+    const d0=ev.map(e=>e.d).sort()[0],E=ev.filter(e=>e.d===d0),rs=new Set(E.map(e=>e.r));
+    if(!isOrder(id)){V.screens[id]=rs.size===1?{r:E[0].r,d:d0}:{r:null,d:d0,unsure:true};continue;}
+    // 순서 놓기: 첫날에 '혼자 맞힘'과 다른 결과(도움을 본 시도 포함)가 함께 있으면 선후를 알 수 없어 미확인. 그 밖에는 가장 나쁜 결과 — 도움을 본 시도가 있으면 혼자 맞힘이 아니다.
+    if(rs.has('solo')&&rs.size>1){V.screens[id]={r:null,d:d0,unsure:true};continue;}
+    const res=E.filter(e=>e.r!=='tried');
+    if(res.length){let r=worst(res.map(e=>e.r));if(rs.has('tried'))r=worst([r,'help']);V.screens[id]={r,d:res.map(e=>e.rd).sort()[0]};continue;}
+    const later=ev.filter(e=>e.r!=='tried');if(!later.length)continue;   // 도움만 보고 아직 아무 기기도 끝내지 못함 → 열린 화면(진도 아님)
+    const d1=later.map(e=>e.rd).sort()[0];V.screens[id]={r:worst(['help',...later.filter(e=>e.rd===d1).map(e=>e.r)]),d:d1};}
+  for(const r of recs){for(const [k,w] of Object.entries(r.tries))if(k.includes('#')){const t=V.tries[k]||(V.tries[k]={w:0,h:0});t.w=Math.max(t.w,w.w);t.h=Math.max(t.h,w.h);}
+    for(const [sid,s] of Object.entries(r.sessions)){const o=V.sessions[sid];if(!o)V.sessions[sid]={kind:kindOf(sid),n:nOf(sid),pred:predOf(sid),open:s.open,done:s.done};else{o.done=o.done||s.done;if(s.open<o.open)o.open=s.open;}}
+    for(const [sid,x] of Object.entries(r.opens)){const o=V.opens[sid];if(!o||x.pos>o.pos||(x.pos===o.pos&&(x.scr<o.scr||(x.scr===o.scr&&x.d<o.d))))V.opens[sid]={...x};}
+    for(const [k,x] of Object.entries(r.checks)){const o=V.checks[k];if(!o||x.d<o.d)V.checks[k]={...x,rs:[x.r]};else if(x.d===o.d){o.rs=[...new Set([...o.rs,x.r])].sort();if(x.sid<o.sid)o.sid=x.sid;}}
+    for(const d of Object.keys(r.ends))V.ends.add(d);
+    for(const [k,b] of Object.entries(r.time))V.time[k]=V.time[k]?orBits(V.time[k],b):Uint8Array.from(b);}
+  for(const c of Object.values(V.checks)){if(c.rs.length>1){c.r=null;c.unsure=true;}delete c.rs;}
+  for(const [sid,s] of Object.entries(V.sessions))if(s.done)delete V.opens[sid];
+  return V;}
+// ── 줄 · 차례 · 이어 할 회차(v1_3 규칙 그대로, ID만 경로)
+function tip(V){let b=null;for(const [id,s] of Object.entries(V.sessions)){if(!s.done)continue;const c={id,...s};
+  if(!b||c.n>b.n||(c.n===b.n&&(c.kind!==b.kind?c.kind==='R':c.id<b.id)))b=c;}return b;}
+const turn=t=>t?(t.kind==='R'?'G':'R'):'R';
+function resumeOf(V){const t=tip(V),k=turn(t),c=Object.entries(V.sessions).filter(([,s])=>!s.done&&s.pred===(t?t.id:null)).map(([id,s])=>({id,...s}));
+  c.sort((a,b)=>(a.kind===k?0:1)-(b.kind===k?0:1)||(a.id<b.id?-1:1));return c[0]||null;}
+const secs=(V,sid,d)=>Object.entries(V.time).reduce((n,[k,b])=>{const [s,dd]=k.split('|');return s===sid&&dd===d?n+pop(b):n;},0);
+const done=(V,id)=>!!V.screens[id];
+const unitDay=(V,last)=>V.screens[last]?V.screens[last].d:null;     // 내용 묶음을 마친 날 = 마지막 화면을 답한 날
+const examOpen=(V,today)=>{const a=unitDay(V,'M10'),b=unitDay(V,'N10');return !!a&&!!b&&today>(a>b?a:b);};
+const nextNew=(V,today)=>ORDER.find(id=>!done(V,id)&&(!EXAM.has(id)||examOpen(V,today)))||null;
+// 다른 날 다시(원고 §5 + JH 2026-11-26): 첫 답이 틀림(고르기 · 시험처럼) · 정답 봄(놓기) · 미확인 → 첫 답 다음 날부터 대화·본문 회차의 맨 앞에.
+//  재확인에서 맞음 · 혼자 · 도움이면 끝, 틀림 · 정답 봄 · 미확인이면 다른 날 한 번 더. 두 번째 뒤에는 끝. 한 회차에 두 화면까지, 오래된 것부터.
+const bad=x=>!!x&&(x.unsure||x.r==='fail'||x.r==='shown');
+function rechecks(V,today){const out=[];
+  for(const id of ORDER){if(isRead(id))continue;const s=V.screens[id];if(!bad(s)||!(s.d<today))continue;
+    const ks=[V.checks[ckey(id,1)],V.checks[ckey(id,2)]].filter(Boolean);if(ks.length>=2)continue;const last=ks[ks.length-1];
+    if(last&&(!bad(last)||!(last.d<today)))continue;out.push({id,k:ks.length+1,first:s.d});}
+  return out.sort((a,b)=>a.first<b.first?-1:a.first>b.first?1:ORDER.indexOf(a.id)-ORDER.indexOf(b.id));}
+// 대화·본문 회차의 pos번째(0부터) 화면: 맨 앞 두 자리까지는 재확인(앞자리가 모두 재확인일 때만), 그다음 첫 미완료 화면.
+function planR(V,sid,pos,today){const given=Object.values(V.checks).filter(c=>c.sid===sid).length;
+  if(pos<2&&given===pos){const rc=rechecks(V,today);if(rc.length)return {scr:rc[0].id,k:rc[0].k};}
+  const nx=nextNew(V,today);return nx?{scr:nx,k:0}:null;}
+const hasR=(V,today)=>!!nextNew(V,today)||rechecks(V,today).length>0;
+// 열린 화면을 답했는지 · 답한 날
+function answered(V,o){if(o.k){const c=V.checks[ckey(o.scr,o.k)];return c?c.d:null;}const s=V.screens[o.scr];return s?s.d:null;}
+// ── 기록 줄이기(이 기기 기록, 쓸 때마다 · 기준은 모든 기기를 합친 결과 V): '살아 있는 회차' = 합친 결과에서 아직 마치지 않았고 줄의 끝(tip)보다 뒤인 회차.
+//  살아 있지 않은 회차의 열린 화면 · 시간과 마치지 않은 회차, 끝보다 두 줄 이상 앞선 마친 회차를 뺀다. 화면 · 시도 · 재확인 · 하루 끝은 둔다.
+function compact(rec,V){const tn=(tip(V)||{n:0}).n,o=clone(rec),live=sid=>{const s=V.sessions[sid];return !!s&&!s.done&&nOf(sid)>tn;};
+  for(const [sid,s] of Object.entries(o.sessions))if(s.done?nOf(sid)<tn-1:!live(sid))delete o.sessions[sid];
+  for(const sid of Object.keys(o.opens))if(!live(sid))delete o.opens[sid];
+  for(const k of Object.keys(o.time))if(!live(k.split('|')[0]))delete o.time[k];
+  return o;}
+return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own,view,tip,turn,resumeOf,secs,done,unitDay,examOpen,nextNew,bad,rechecks,planR,hasR,answered,compact,ckey,tkey,hexOf,bitsOf,pop,orBits,addDay,isOrder,isRead,okR,ORDER,KIND,UNIT_END,EXAM,TOKEN,MAXTOK,BUDGET,SLOTS};
+  })();
+  // ── v216: L 위의 앱 쪽 함수(구현 대응표 v2 §1-1 · §1-2 · §1-4 · §2-2 · §2-4) — 순수 함수는 쓰지 않고 정하기만 한다. 쓰기는 saveL 한 곳.
+  const EVE=['2026-12-13','2026-12-14'];   // 시험 직전(사양 v1.4 §3-5)
+  // 오늘 어느 기기에서든 '열었거나 마친' 문법 시험처럼(S9 · T14 · U12 · V14) — s9Day · t14Day · xDay의 앞 두 조건만. 세 번째('오늘 열 수 있음')는 쓰지 않는다.
+  function examToday(st1,st2,st4,st5,date){
+    const hit=(s,key,idx)=>!!s&&((!!s.open&&s.open.key===key&&s.open.date===date)||(s.ptr>idx&&s.sd===date));
+    return hit(st1,'S9',IDX.S9)?'S9':hit(st2,'T14',IDX2.T14)?'T14':hit(st4,E4X.XM,E4X.IDX[E4X.XM])?E4X.XM:hit(st5,E5X.XM,E5X.IDX[E5X.XM])?E5X.XM:null;
+  }
+  // 지금 열 수 있는 문법 시험처럼 하나(없으면 null) — plan0 · planJ · planK의 시험 줄과 같은 식(하루 하나 · 앞 묶음 먼저) + 오늘 연 시험(g.examKey)이 있으면 그 시험만.
+  //  시험 직전(g.eve)에 혼자 쓰기보다 먼저 볼 때, 다른 쪽 시험처럼으로 연 회차(g.examOnly), planL이 '조건을 채운 시험처럼이 있나'를 볼 때 쓴다.
+  function examStep(st1,st2,st4,st5,date,g){
+    if(g&&g.examOnly&&g.xs)return g.xs.done?null:xStep(g.xs.key);   // B0r2: 시험 전용 회차는 그 회차의 시험만(제출 전 = 이어 풂 · 날짜 · 순서 조건과 상관없이)
+    const xk=k=>!g||!g.examKey||g.examKey===k;
+    if(s9Pending(st1)&&examReady(st1,date)&&xk('S9'))return {type:'step',idx:IDX.S9};
+    if(!st2||!e2Open(st1))return null;
+    const x1=s9Day(st1,date);
+    if(t14Due(st2,date)&&!x1&&xk('T14'))return {type:'step',idx:IDX2.T14,track:2};
+    if(!st4||!st5||!e4Open(st1,st2))return null;
+    const x2=x1||t14Day(st2,date);
+    if(E4X.examDue(st4,date)&&!x2&&xk(E4X.XM))return {type:'step',idx:E4X.IDX[E4X.XM],track:4};
+    const x4=x2||E4X.xDay(st4,date);
+    if(e5Open(st4)&&E5X.examDue(st5,date)&&!x4&&xk(E5X.XM))return {type:'step',idx:E5X.IDX[E5X.XM],track:5};
+    return null;
+  }
+  const xStep=k=>k==='S9'?{type:'step',idx:IDX.S9}:k==='T14'?{type:'step',idx:IDX2.T14,track:2}:k===E4X.XM?{type:'step',idx:E4X.IDX[E4X.XM],track:4}:{type:'step',idx:E5X.IDX[E5X.XM],track:5};
+  // 시험 전용 회차의 시험(Codex 11/27 2차): 그 회차를 연 날(od) 이후에 마친 문법 시험이 있으면 {key,done:true}(제출함 → 회차를 닫음),
+  //  없고 od 이후에 열어 아직 내지 않은 시험이 있으면 {key,done:false}(이어 풂), 둘 다 없으면 null(아직 시험을 열지 않음 → 그날 조건대로 고름).
+  //  시험은 묶음 순서의 맨 끝이라 마치면 ptr이 넘어가고 sd가 마친 날로 남는다. 회차가 열려 있는 동안 다른 회차는 없으므로 od 이후의 시험은 이 회차의 것이다.
+  //  (B0r4) 이 함수는 시험 전용 회차가 아직 시험을 표시에 적기 전에만 쓴다(mkG) — 적힌 뒤에는 xsOf(적힌 시험).
+  const XAT=sts=>[[sts[0],'S9',IDX.S9],[sts[1],'T14',IDX2.T14],[sts[2],E4X.XM,E4X.IDX[E4X.XM]],[sts[3],E5X.XM,E5X.IDX[E5X.XM]]];
+  function sessExam(sts,od){
+    const X=XAT(sts);let open=null;
+    for(const [s,k,i] of X){if(!s)continue;if(s.ptr>i&&!!s.sd&&s.sd>=od)return {key:k,done:true};if(!open&&s.open&&s.open.key===k&&s.open.date>=od)open={key:k,done:false};}
+    return open;
+  }
+  // 오늘 대화·본문 쪽(L)에 한 것이 있나 — 합치기 전 기기 기록들에서: 오늘 날짜의 첫 답(a) · 다른 날 다시(k) · 놓기 시도(w), 또는 오늘 켜 둔 시간.
+  function usedL(recs,date){
+    for(const r of recs){
+      if(Object.values(r.screens).some(x=>x.d===date)||Object.values(r.checks).some(x=>x.d===date)||Object.values(r.tries).some(x=>x.d===date))return true;
+      for(const [k,b] of Object.entries(r.time))if(k.split('|')[1]===date&&L.pop(b)>0)return true;
+    }
+    return false;
+  }
+  // 다른 쪽 시험처럼으로 여는 문법 회차인가(사양 §3-3 · §3-5) — **열 때 한 번** 정한다: 시험 직전(오늘)이고 · 차례가 대화·본문이었고(앞 회차가 문법이거나 없음) · 대화·본문에 열 것이 있다.
+  //  (대화·본문에 열 것이 없어서 여는 문법 회차는 보통 문법 회차다.)
+  function examOnlyNew(V,sid,today){
+    if(!sid||sid[0]!=='G')return false;
+    const pred=L.predOf(sid);
+    return EVE.includes(today)&&(!pred||pred[0]==='G')&&L.hasR(V,today);
+  }
+  // ── 시험 전용 표시(B0r4 · Codex 11/27 4차): 열 때 정한 종류와 그 회차에서 연 시험을 **기록에 남긴다** — 나중에 받은 다른 기기의 지난 기록이 바꾸지 못하게.
+  //  (B0r3까지는 연 날 기준으로 다시 계산했다 → 12/11의 재확인 기록을 12/14에 받으면 '연 날 대화·본문에 열 것이 있었나'가 달라져 시험 전용 회차가 보통 회차로 바뀌었다.)
+  //  표시 = 그 문법 회차의 o 토큰(L 기록의 '회차의 열린 자리' — 문법 회차에서는 쓰지 않던 칸. 기록 모양 · L 모듈 · 서버 검사는 그대로):
+  //   o.<문법 회차 ID>.<시험 번호>.M1.0.<연 날>   시험 번호 1 S9 · 2 T14 · 3 U12 · 4 V14 = 그 회차의 시험. 화면 칸(M1) · 재확인 칸(0)은 자리만 채운다.
+  //   (B0r5 · Codex 11/27 5차) 시험은 **회차를 시작할 때 함께 정해 한 번에 적는다**(beginS) — 번호 0('아직')은 쓰지 않는다. 앞 판(B0r4)은 0으로 시작해 시험을 열기 직전에 번호를 적었는데,
+  //    두 탭이 둘 다 0을 읽으면 뒤 탭이 앞 탭의 T14를 S9로 덮었고, 두 기기는 0을 받은 쪽이 S9를 낸 뒤 다른 쪽의 T14(번호 큰 쪽)가 와서 같은 회차에 T14가 다시 열렸다.
+  //    시험 전용 회차는 '조건을 채운 문법 시험처럼이 있어서' 여는 회차이므로 열 때 그 시험이 늘 있다(없으면 보통 회차로 연다 — planL).
+  //   합치기는 L 그대로: 번호가 큰 쪽 · 회차를 마치면 지워진다(own · view) · 살아 있는 회차의 것은 줄이기(compact)에서 남는다.
+  //   표시가 없으면 보통 문법 회차다. 서로 모르는 두 기기가 같은 회차를 따로 열었을 때만 다를 수 있다(합친 뒤에는 표시가 있는 쪽 · 번호 큰 쪽 — README B §9 · §10 '남는 것').
+  const XKEYS=['S9','T14',E4X.XM,E5X.XM];
+  const xMark=(V,sid)=>(!!sid&&sid[0]==='G'&&V.opens[sid])||null;
+  function examOnlyOf(V,sid){return !!xMark(V,sid);}
+  // 새 회차의 시작을 이 기기 기록 r에 적는다(saveL 안에서 · V = 잠금 안에서 다시 읽은 합친 기록). 시험 전용이면(xkey = 그 회차의 시험) 표시도 **같은 쓰기에** 적는다.
+  //  (B0r5) 이미 어느 기록에든 그 회차가 있으면(다른 탭 · 받은 다른 기기가 먼저 시작함) 아무것도 쓰지 않는다(false) — 앞선 시작과 그 시험이 그대로 남고, 부르는 쪽은 저장 뒤 합친 기록으로 회차를 다시 읽는다.
+  function beginS(r,sid,today,xkey,V){
+    if(r.sessions[sid]||(V&&V.sessions[sid]))return false;
+    r.sessions[sid]={open:today,done:false};
+    const c=XKEYS.indexOf(xkey)+1;if(c>0&&sid[0]==='G')r.opens[sid]={pos:c,scr:L.ORDER[0],k:0,d:today};
+    return true;
+  }
+  // 문법 시험처럼 걸음(examStep의 돌려준 값)의 시험 이름(S9 · T14 · U12 · V14). 시험이 아니면 null.
+  const stepKey=p=>{if(!p||p.type!=='step')return null;const t=p.track||1;return t===1&&p.idx===IDX.S9?'S9':t===2&&p.idx===IDX2.T14?'T14':t===4&&p.idx===E4X.IDX[E4X.XM]?E4X.XM:t===5&&p.idx===E5X.IDX[E5X.XM]?E5X.XM:null;};
+  // 표시에 적힌 시험의 상태: 냈으면 done(시험은 묶음 순서의 맨 끝 — 내면 ptr이 넘어간다). 다른 시험을 다른 기기가 냈어도 이 회차의 시험은 바뀌지 않는다.
+  function xsOf(sts,key){const x=XAT(sts).find(a=>a[1]===key),st=x&&x[0];return {key,done:!!st&&st.ptr>x[2]};}
+  // 살아 있는 회차인가(B0r4): 합친 기록에서 지금 이어 할 바로 그 회차(L.resumeOf)일 때만 참. 다른 기기가 이미 마쳤거나(받음), 줄이 그 회차를 지나갔으면(다른 기기의 회차들이 앞서감) 거짓 —
+  //  그 회차에는 다음 화면을 열지도 닫는 기록을 쓰지도 않고 planL로 돌아간다. 화면에 이미 떠 있던 문항의 답은 그대로 저장한다(첫 답 기록은 회차와 따로다).
+  function liveS(V,sid){const s=L.resumeOf(V);return !!s&&s.id===sid;}
+  // 대화·본문 회차의 열린 자리(B0r5 · Codex 11/27 5차): 화면이 가진 자리 c와 합친 기록의 열린 자리 o가 같은 화면인가(자리 · 화면 · 재확인 차례).
+  //  다르면 다른 기기 · 탭이 그 회차를 이미 다음 자리로 옮긴 것이다 — 이 화면에서 누른 답은 이미 저장되어 있으니 그대로 두고 o로 옮긴다(o가 답한 화면이면 닫기부터).
+  const sameOpen=(o,c)=>!!o&&!!c&&o.pos===c.pos&&o.scr===c.scr&&(o.k||0)===(c.k||0);
+  // 대화·본문 회차의 pos번째 화면을 연다(saveL 안에서 · V = 잠금 안에서 다시 읽은 합친 기록). 화면은 여기서 V로 다시 고른다(잠금 밖에서 고른 것은 낡았을 수 있다).
+  //  쓰지 않는 것(false): 살아 있지 않은 회차 · 그 자리 또는 더 뒤 자리가 이미 열려 있음(다른 기기 · 탭이 앞섬 — 앞 판은 여기서 M5 뒤 0번 자리에 M6을 열었다) · 열 화면 없음.
+  //  부르는 쪽은 저장 뒤 합친 기록의 열린 자리(V.opens[sid])를 화면에 띄운다 — 자기가 고르려던 화면이 아니라 확정된 화면.
+  function openL(r,V,sid,pos,today){
+    if(!liveS(V,sid))return false;const o=V.opens[sid];if(o&&o.pos>=pos)return false;
+    const p=planRL(V,sid,pos,today);if(!p)return false;
+    r.sessions[sid]=r.sessions[sid]||{open:V.sessions[sid].open,done:false};r.opens[sid]={pos,scr:p.scr,k:p.k,d:today};return true;
+  }
+  // 문법 회차에서 이어 풀 '오늘 열어 둔 문법 화면'(resumableK) — 단 시험 전용 회차에 그 회차의 시험이 정해져 있으면 그 시험만 잇는다(B0r4: 다른 회차에서 열어 둔 다른 시험 · 화면을 이 회차에서 잇지 않는다).
+  function resumeG(sts,date,g){const p=resumableK(sts[0],sts[1],sts[2],sts[3],date,g);
+    if(p&&g&&g.examOnly&&g.xs){const x=xStep(g.xs.key);if(g.xs.done||p.type!=='step'||p.idx!==x.idx||(p.track||1)!==(x.track||1))return null;}
+    return p;}
+  // 시험 우선 대화·본문 회차인가(사양 §3-5 · Codex 11/27): 12/13~14에 열었고 · 연 날 이미 독해 시험처럼(M11a~N11b)이 열려 있었다(M10 · N10을 그 전날까지 마침).
+  //  기록에 적지 않고 연 날 · 묶음 마친 날로 어느 기기에서든 같은 식으로 얻는다(examOnlyOf와 같은 방식).
+  function examFirstR(V,sid){const s=sid&&sid[0]==='R'?V.sessions[sid]:null;return !!s&&EVE.includes(s.open)&&L.examOpen(V,s.open);}
+  // 대화·본문 회차의 pos번째 화면(L.planR 위): 시험 우선 회차는 남은 시험처럼 화면이 있는 동안 그것부터(전날 틀린 화면의 다른 날 다시보다 먼저).
+  //  시험 화면은 순서의 맨 끝이라 시험을 마치면 다음 자리에 열 새 화면이 없고, 앞 두 자리를 지났으므로 재확인도 들어오지 않는다 → 회차 끝.
+  //  (B0r4 · Codex 4차) 살아 있지 않은 회차에서는 열 화면이 없다(null) — 부르는 쪽은 먼저 liveS를 보고, 아니면 아무것도 쓰지 않고 planL로 돌아간다.
+  function planRL(V,sid,pos,today){if(!liveS(V,sid))return null;if(examFirstR(V,sid)){const nx=L.nextNew(V,today);if(nx&&L.EXAM.has(nx))return {scr:nx,k:0};}return L.planR(V,sid,pos,today);}
+  // 문법 회차를 닫을 때 하루 끝 표시(e)를 붙이나(Codex 11/27): 오늘 그 회차에 쓴 시간이 있거나, 오늘 문법 묶음에서 답하거나 마친 것이 있으면 붙인다(시간이 0초여도).
+  //  붙이지 않는 것은 지난 날 열어 둔 회차를 오늘 정리하면서 오늘 한 것이 없을 때뿐이다 — 그때는 표시 없이 닫고 다시 배정한다.
+  function gLive(V,sid,sts,today){return L.secs(V,sid,today)>0||sts.some(s=>!!s&&active(s,today));}
+  // 대화·본문 회차를 이을 화면이 없어 닫을 때(예: 다른 기기가 마지막 화면을 마침) 하루 끝 표시를 붙이나: 오늘 그 회차의 시간 · 오늘 그 회차에서 답한 다시 · 오늘 답한 열린 화면이 있을 때만.
+  function rLive(V,sid,today){const o=V.opens[sid];return L.secs(V,sid,today)>0||Object.values(V.checks).some(c=>c.sid===sid&&c.d===today)||(!!o&&o.d===today&&L.answered(V,o)===today);}
+  // 문법 회차 조건 g(대응표 v2 §1-2). sid = 그 문법 회차 ID(새 회차를 열기 전이면 null — 그 회차의 오늘 시간 0).
+  //  시험 전용 회차(examOnly = 표시가 있음)는 xs = 그 회차의 시험 — 처음 연 시험을 끝까지 지킨다(Codex 11/27 2차 · 4차: 표시에 적어 둔다). examKey = 그 시험(있으면) 또는 오늘 연 · 마친 시험.
+  function mkG(V,recs,sts,date,sid,examOnly){
+    const has=!!(sid&&V.sessions[sid]),od=has?V.sessions[sid].open:date,m=examOnly&&has?xMark(V,sid):null,K=m&&m.pos>0?XKEYS[m.pos-1]:null;
+    const xs=!examOnly||!has?null:K?xsOf(sts,K):sessExam(sts,od);   // B0r4 · B0r5: 표시에 적힌 시험(열 때 정함). 번호 0은 더 쓰지 않는다 — sessExam은 그 경우의 안전망으로만 남김
+    return {extra:V.ends.has(date)||sts.some(s=>s.done.includes(date)),sec:sid?L.secs(V,sid,date):0,
+      first:!usedL(recs,date)&&!sts.some(s=>active(s,date)),examKey:xs?xs.key:examToday(sts[0],sts[1],sts[2],sts[3],date),eve:EVE.includes(date),examOnly:!!examOnly,xs};
+  }
+  // 하루 배정(순수 함수, 대응표 v2 §2-2 · §2-4 · 사양 v1.4 §3-2 · §3-3 · §3-5).
+  //  V 합친 L 기록 · recs 합치기 전 기기 기록들 · sts 문법 네 묶음 상태 [st1,st2,st4,st5] · today · o.more('하나 더 하기' · '하던 것 이어 하기') ·
+  //  o.gopen(이 기기에 오늘 열어 둔 문법 화면이 있음 — resumableK · ownOpen2 · X.ownOpen, 판 전환 §2-4).
+  //  반환: {type:'close',sid,open,day}  이어 할 대화·본문 회차의 열린 화면이 지난 날 답한 것 → 답한 날로 닫은 뒤(closeL, 하루 끝 표시 없음) 다시 부른다
+  //        {type:'end',resume}           오늘 기본을 마침 → 완료 화면(resume = 하던 추가 회차 {sid,kind} 또는 null)
+  //        {type:'resume',sid,kind,open,g} 이어 할 회차(대화·본문이면 open = 열린 화면 또는 null, 문법이면 g)
+  //        {type:'new',sid,kind,g}       새 회차(saveL((r,V)=>beginS(r, sid, today, g && g.xkey, V))로 저장한다 — 여기서는 만들지 않는다). 시험 전용이면 g.xkey = 그 회차의 시험(열 때 정함)
+  //        {type:'wait'}                 열 것 없음('다음 영어 준비 중')
+  function planL(V,recs,sts,today,o){
+    o=o||{};
+    const s=L.resumeOf(V);
+    if(s&&s.kind==='R'){const op=V.opens[s.id];if(op){const ad=L.answered(V,op);if(ad&&ad<today)return {type:'close',sid:s.id,open:op,day:ad};}}
+    const doneToday=V.ends.has(today)||sts.some(x=>x.done.includes(today));
+    if(doneToday&&!o.more)return {type:'end',resume:s?{sid:s.id,kind:s.kind}:null};
+    if(s)return {type:'resume',sid:s.id,kind:s.kind,open:s.kind==='R'?V.opens[s.id]||null:null,g:s.kind==='G'?mkG(V,recs,sts,today,s.id,examOnlyOf(V,s.id)):null};
+    const t=L.tip(V),hasR=L.hasR(V,today),g0=mkG(V,recs,sts,today,null,false);
+    const hasG=advanceK(sts[0],sts[1],sts[2],sts[3],today,g0).p.type!=='stop';
+    // 차례: 줄의 끝의 반대쪽. 줄이 비어 있으면 대화·본문 — 단 게시 때 하던 문법(그날 화면을 했거나 열어 둔 문법 화면이 있고 오늘 마치지 않음)이 있으면 문법.
+    let k=t?L.turn(t):(!doneToday&&(o.gopen||sts.some(x=>active(x,today)))?'G':'R');
+    // 12/13~14: 조건을 채운 시험처럼이 차례보다 먼저 — 차례인 쪽 것 → 다른 쪽 것(다른 쪽이면 그쪽 종류).
+    if(g0.eve){const rX=L.EXAM.has(L.nextNew(V,today)),gX=!!examStep(sts[0],sts[1],sts[2],sts[3],today,g0);
+      if(k==='R'&&!rX&&gX)k='G';else if(k==='G'&&!gX&&rX)k='R';}
+    if(k==='R'&&!hasR)k=hasG?'G':null;else if(k==='G'&&!hasG)k=hasR?'R':null;
+    if(!k)return {type:'wait'};
+    const sid=L.mkId(t?t.id:null,k);
+    // B0r5: 시험 전용 회차는 그 시험(조건을 채운 문법 시험처럼)을 열 때 함께 정한다 — 없으면 보통 문법 회차(시험 전용으로 열 이유가 없다)
+    const xkey=k==='G'&&examOnlyNew(V,sid,today)?stepKey(examStep(sts[0],sts[1],sts[2],sts[3],today,g0)):null;
+    return {type:'new',sid,kind:k,g:k==='G'?{...g0,examOnly:!!xkey,xkey}:null};
+  }
+  // 닫기 한 곳(대응표 v2 §1-1 건 3 · 사양 §3-6): 열린 대화·본문 화면 o를 답한 날 ad로 닫는다 — 묶음 끝(새 화면일 때) · 답한 날의 그 회차 300초 → 회차 끝,
+  //  아니면 같은 회차 다음 자리(오늘 기준으로 고름). 다음 자리에 열 화면이 없어도 회차 끝. 하루 끝 표시(e)는 부르는 쪽이 live(답한 날 == 오늘)일 때만 붙인다.
+  function closeL(V,sid,o,ad,today){
+    const why=!o.k&&L.UNIT_END.has(o.scr)?'unit':L.secs(V,sid,ad)>=L.BUDGET?'budget':null;
+    if(why)return {end:true,why};
+    const p=planRL(V,sid,o.pos+1,today);
+    return p?{end:false,pos:o.pos+1,next:p}:{end:true,why:'none'};
+  }
+  // ── v216: 이 기기 L 기록 저장 · 보내기 · 받기(대응표 v2 §1-1 건 2 · 사양 v1.4 §6-1) ──
+  //  저장소 한 키(KEYL)에 이 기기 기록(토큰) · 순번 · 근거 시각 · 사건 ID · 마지막으로 대기열에 넣은 사건 ID. 같은 기기의 탭은 같은 키를 쓴다 →
+  //  쓸 때마다 저장소를 다시 읽어 합친 뒤 쓴다(브라우저 잠금으로 탭 차례). 다음에 열 것은 늘 저장소의 기록 + 받은 기록으로 정한다(탭 메모리로 정하지 않는다).
+  const KEYL='pa_english_2026_final_L_v1',LOCKL='pa-eng-final-L';
+  let memL=null,memRawL=null;   // memL 이 탭이 가진 이 기기 기록 · memRawL 미리보기(저장하지 않음)에서만 쓰는 저장소 대역
+  //  (B2) lpend 이 탭이 잰 회차 시간 가운데 아직 저장소에 들어가지 않은 구간 {sid,d,t0,t1}. 쓸 때마다 함께 넣고(writeL) · 다음에 열 것을 정할 때도 더한다(recsL).
+  //   시간 칸은 합집합이라 몇 번 넣어도 같고, 더하기만 하므로 저장소의 다른 기록을 되돌리지 않는다(잠금을 기다리는 사이에도 300초 판정이 이 탭이 쓴 시간을 놓치지 않게).
+  let lpend=[];
+  //  (B2b-1r · Codex 11/28) 이 탭의 대화·본문 앉은 자리(결과 로그 e3 · e6 — r_screens의 rs*): rsMe 지금 자리 · rsDrop 줄을 쓴 뒤 저장소에서 지울 자리 · rsLeft 로그를 쓰지 못해 남길 자리.
+  //   writeL이 L 기록과 **같은 저장 한 번에** 저장소의 sit 칸으로 쓴다(rsMerge) — 답과 그 열쇠가 따로 실패하지 않게. sit 칸은 이 기기 저장소에만 있고 보내지 않는다(valueL은 토큰만).
+  //   (B2b-1r2) rsLeft = 닫는 자리(닫힌 이유 why) — 다음 writeL의 rsFlush가 잠금 안에서 줄을 쓰고, 못 쓰면 why와 함께 저장소에 남긴다.
+  //   (B2b-1r5) 자리마다 줄 장부 ln — 줄은 장부에 먼저 저장하고(rsBefore) 로그에는 저장 뒤(rsAfter). rsDrop = 수신 확인되고 학습일이 지나 지울 자리.
+  let rsMe=null;const rsDrop=new Set(),rsLeft=[];
+  const prevL=()=>!!(typeof PA_RUNTIME!=='undefined'&&PA_RUNTIME.preview);
+  function rawL(){
+    if(prevL())return memRawL||{tokens:['L.1'],seq:0,at:'',ev:'',sent:'',sit:{}};
+    const raw=PA_STORAGE.getItem(KEYL);if(!raw)return {tokens:['L.1'],seq:0,at:'',ev:'',sent:'',sit:{}};
+    let o=null;try{o=JSON.parse(raw);}catch(_){}
+    if(!o||o.v!==1||!Array.isArray(o.tokens))throw Error('영어 기록을 읽지 못했어요. 기록을 보존한 채 어른에게 알려 주세요.');
+    return {tokens:o.tokens,seq:Number.isSafeInteger(o.seq)?o.seq:0,at:typeof o.at==='string'?o.at:'',ev:typeof o.ev==='string'?o.ev:'',sent:typeof o.sent==='string'?o.sent:'',
+      sit:o.sit&&typeof o.sit==='object'&&!Array.isArray(o.sit)?o.sit:{}};   // B2b-1r: 앉은 자리 칸(보내지 않음)
+  }
+  function wrawL(o){
+    if(prevL()){memRawL=o;return true;}
+    const v=JSON.stringify(Object.assign({v:1,tokens:o.tokens,seq:o.seq,at:o.at,ev:o.ev,sent:o.sent},o.sit&&Object.keys(o.sit).length?{sit:o.sit}:{}));   // B2b-1r: 앉은 자리가 있을 때만 sit 칸
+    return typeof safeSetItem==='function'?safeSetItem(KEYL,v)===true:(PA_STORAGE.setItem(KEYL,v),true);
+  }
+  // 받은 다른 기기 기록들(이 기기 키의 서버 사본은 뺀다 — 기준 구현 Dev.pull과 같음. 이 기기 것은 저장소가 기준이다).
+  function othersL(){try{const a=PA_PROGRESS.englishFinalRemoteL?.();return Array.isArray(a)?a.filter(x=>x&&!x.mine&&Array.isArray(x.tokens)).map(x=>L.decode(x.tokens)):[];}catch(_){return [];}}
+  function recsL(){const a=[L.decode(rawL().tokens),...othersL()];for(const p of lpend)L.addTime(a[0],p.sid,p.d,p.t0,p.t1);return a;}   // B2: 아직 저장되지 않은 이 탭의 시간도
+  function viewL(){return L.view(recsL());}
+  function devL(){try{return PA_PROGRESS.englishFinalDeviceId?.()||'';}catch(_){return '';}}
+  const rndL=()=>Array.from(crypto.getRandomValues(new Uint8Array(4)),b=>b.toString(16).padStart(2,'0')).join('');
+  // 보낼 값(개념 기록 모양 — 서버는 키마다 더 새 기록을 통째로 고른다. 이 기기 기록은 늘 앞서 보낸 것을 모두 담는다).
+  function valueL(s){const day=PA_PROGRESS.day(new Date(s.at));
+    return {v:1,last_day:day,due:day,last_ok:true,introduced:true,error_days:0,last_status:'independent',last_questions:s.tokens.filter(t=>L.TOKEN.test(t)),independent_days:[],evidence_at:s.at,event_id:s.ev};}
+  // 보내기 한 번(잠금 안에서만 부른다 — writeL 끝 · sendL): 저장소의 최신 기록을 그 자리에서 다시 읽고, 마지막으로 대기열에 넣은 사건과 다르면 넣는다.
+  //  쓸 때 기기 ID를 얻지 못해 사건 ID가 비어 있으면, 지금 얻을 수 있을 때 그 순번으로 사건 ID를 붙여 저장한 뒤 보낸다(Codex 11/27 — 답이 보내지지 않고 남지 않게).
+  //  넣지 못하면 다음 기회(다음 쓰기 · 앱 열기 · 다시 보일 때)에 다시.
+  //  force(sendL): '대기열에 넣었다' 표시(sent)를 믿지 않고 다시 넣어 본다(Codex 11/27 2차 — 다른 탭의 수신 확인 처리가 옛 대기열을 다시 써서 봉투가 사라져도 되살림).
+  //  index enqueue는 영수증 · 대기열에 같은 사건 ID가 있으면 넣지 않으므로(그대로 true) 여러 번 불러도 한 번만 간다.
+  function sendNow(force){
+    if(prevL())return;
+    try{let s=rawL();
+      if(!s.ev&&s.seq>0){const dev=devL();if(!dev)return;s={...s,ev:'eng_finL:'+dev+':'+String(s.seq).padStart(8,'0')+'-'+rndL()};if(!wrawL(s))return;}
+      if(!s.ev||(!force&&s.sent===s.ev))return;
+      if(PA_PROGRESS.enqueueEnglishFinalL&&PA_PROGRESS.enqueueEnglishFinalL(valueL(s))===true)wrawL({...s,sent:s.ev});}
+    catch(e){console.warn('[eL-progress]',e&&e.message);}
+  }
+  // 쓰기 한 번(잠금 안, 또는 잠금이 없으면 중간에 기다림 없이): ① 저장소의 이 기기 기록을 다시 읽음 ② own(읽은 것, 탭의 것) 위에 바꿀 것 ③ 줄이기 ④ 저장 ⑤ 보내기.
+  //  근거 시각은 여기서 잰다(같은 키의 앞 기록보다 늘 뒤 — 서버가 더 새 쪽을 고를 때 앞 기록이 이기지 않게). 바뀐 것이 없으면 쓰지 않는다. 저장하지 못하면 false.
+  //  (B0r5) fn(b, V): V = 바꾸기 전에 잠금 안에서 다시 읽은 합친 기록(이 기기 b + 받은 기록). 정하는 쓰기(beginS · openL)는 V와 비교해 이미 정해진 것을 덮지 않는다.
+  function writeL(fn){
+    const s=rawL(),b=L.own(L.decode(s.tokens),memL||L.empty()),others=othersL(),pend=lpend.slice();
+    for(const p of pend)L.addTime(b,p.sid,p.d,p.t0,p.t1);   // B2: 아직 저장되지 않은 시간 — 저장되면 lpend에서 뺀다
+    fn(b,L.view([b,...others]));
+    const c=L.compact(b,L.view([b,...others])),tokens=L.encode(c);
+    const rs=rsBefore(s.sit,L.decode(tokens));   // B2b-1r5(Codex 11/28 5차): 닫는 자리의 결과 로그 줄을 줄 장부에 먼저 적음 — 로그 키에는 저장한 뒤(rsAfter). 줄 쓰기는 L 잠금 안(B2b-1r2)
+    const sit=rsMerge(s.sit),sch=JSON.stringify(sit)!==JSON.stringify(s.sit);   // B2b-1r: 이 탭의 앉은 자리(열쇠 · 시간 · 닫은 자리 지우기)를 같은 저장에 — 토큰이 그대로면 순번 · 사건을 올리지 않고 sit 칸만
+    if(JSON.stringify(tokens)===JSON.stringify(L.encode(L.decode(s.tokens)))){if(sch&&!wrawL({...s,sit}))return false;memL=c;lpend=lpend.filter(x=>!pend.includes(x));rsDone(sit);rsAfter(rs);sendNow();return true;}
+    const seq=s.seq+1,at=new Date(Math.max(Date.now(),(Date.parse(s.at)||0)+1)).toISOString(),dev=devL();
+    const ev=dev?'eng_finL:'+dev+':'+String(seq).padStart(8,'0')+'-'+rndL():'';
+    if(!wrawL({tokens,seq,at,ev,sent:s.sent,sit}))return false;
+    memL=c;lpend=lpend.filter(x=>!pend.includes(x));rsDone(sit);rsAfter(rs);sendNow();
+    return true;
+  }
+  // (B2 · 대응표 v2 §1-4 4) 지난 s초(e1 화면이 보이던 시간)를 회차 sid의 시간 t에 더한다 — 구간 끝 = 지금(서울 시각, 그날 0시부터 초).
+  //  자정을 넘긴 구간은 두 날로 나눈다(전날 몫은 전날 시간 — 답한 날의 300초) · 끝점은 초 단위로 반올림(잦은 나눔에도 1초 칸이 부풀지 않게) ·
+  //  한 번 넣는 구간마다 마지막 300초까지만 넣는다 — 하루 합에는 상한이 없다(200초 · 숨김 · 200초 = 400초, U20 · Codex 11/27 B2b 의견으로 문구를 바로잡음).
+  //  판정은 모두 300초 문턱(300초 이상 · 0초보다 큼)이라 같고(잘린 구간이 있으면 그 하나로 이미 300초), 화면을 오래 켜 둔 채 두어도 한 번에 넣는 칸이 시간 토큰 둘을 넘지 않게. 회차를 마치면 그 시간은 줄이기(compact)에서 빠진다.
+  //  저장은 saveL(잠금 안) — 기다리는 동안에도 lpend로 판정에 들어간다. 저장하지 못하면 lpend에 남아 다음 쓰기와 함께 다시.
+  function lTime(sid,s){try{
+    const ms=Date.now(),d1=PA_PROGRESS.day(new Date(ms)),t1=(ms+9*3600000)%D/1000,t0=t1-s;
+    const put=(d,a,b)=>{a=Math.round(a);b=Math.round(b);a=Math.max(a,b-L.BUDGET);if(b>a)lpend.push({sid,d,t0:a,t1:b});};
+    if(t0<0)put(add(d1,-1),Math.max(0,86400+t0),86400);
+    put(d1,Math.max(0,t0),t1);
+    saveL(()=>{});}catch(e){console.warn('[eL-time]',e&&e.message);}}
+  // 모든 L 쓰기는 여기로(대응표 §1-4 3). 약속(Promise)을 돌려준다 — true 저장됨 · false 저장하지 못함(부르는 쪽이 멈춤 안내).
+  //  잠금(lockL): 브라우저 잠금 pa-eng-final-L 안에서 run — 같은 기기의 다른 탭이 쓰는 동안 읽고 쓰지 않는다. 잠금이 없는 브라우저는 바로(중간에 기다림 없이).
+  function lockL(run){
+    const lk=typeof navigator!=='undefined'&&navigator.locks&&typeof navigator.locks.request==='function'?navigator.locks:null;
+    if(!lk)return Promise.resolve(run());
+    let ran=false;
+    return Promise.resolve(lk.request(LOCKL,()=>{ran=true;return run();})).catch(()=>ran?false:run());
+  }
+  function saveL(fn){return lockL(()=>{try{return writeL(fn);}catch(e){console.warn('[eL-save]',e&&e.message);return false;}});}
+  // 다시 보내기(앱 열기 · 다시 보일 때 · 전송 재시도): 저장과 같은 잠금 안에서(Codex 11/27 — 오래된 탭이 다른 탭이 저장한 새 기록을 옛 기록으로 되돌리지 않게).
+  function sendL(){return lockL(()=>{sendNow(true);rsHeal();return true;});}   // B2b-1r5: 장부의 미확인 줄이 로그에서 사라졌으면 다시 씀
+  // 잠금이 없는 브라우저: 다른 탭이 쓴 L을 받아 이 탭의 것에 own으로 합친다(쓰기는 어차피 저장소를 다시 읽는다 — 탭의 것이 뒤처지지 않게만).
+  if(typeof window!=='undefined'&&typeof window.addEventListener==='function')window.addEventListener('storage',e=>{
+    if(e&&e.key===KEYL&&e.newValue){try{const o=JSON.parse(e.newValue);if(o&&Array.isArray(o.tokens))memL=L.own(L.decode(o.tokens),memL||L.empty());}catch(_){}}});
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const CSS=`#e1-page{padding:0}#e1-page .e1{display:flex;flex-direction:column;min-height:100%;--who:#2F5496;--saw:#2b3340;--whom:#C2410C;--doing:#15803D;--who-bg:#e3ecfa;--saw-bg:#e6e8ec;--whom-bg:#fdebe0;--doing-bg:#e3f5e8;--ok:#1b7f3b;--ok-bg:#e6f6ea;--help:#8a4b00;--help-bg:#fff4e5;--help-line:#f3c98b;--line:#d9dee5;--muted:#5b6575;--tile:#f2f4f7;--tile-line:#cfd6df}
 #e1-page .e1-body{flex:1;padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -1997,7 +2371,7 @@ const PA_ENGLISH_FINAL=(()=>{
 #e1-page .e1-orig{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#e1-page .e1-ob{display:flex;flex-direction:column;align-items:center;padding:8px 10px;border-radius:10px;border:2px solid var(--tile-line);background:var(--tile);text-align:center}
 #e1-page .e1-ob b{font-size:17px}#e1-page .e1-ob small{font-size:12.5px;color:var(--muted);margin-top:2px;font-weight:600}
 #e1-page .e1-lead.e1-after{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}#e1-page .e1-ob.t{border-color:#9a7b2f;background:#fbf4e2}#e1-page .e1-ob.t b{color:#7a5a12}#e1-page .e1-ob.m{border-color:var(--who);background:var(--who-bg)}#e1-page .e1-ob.m b{color:var(--who)}
-#e1-page .e1-dlg{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fafbfc;font-size:16px;line-height:1.55}#e1-page .e1-dlg p{margin:2px 0}#e1-page .e1-dlg b{display:inline-block;width:20px;color:#5b6575}#e1-page .e1-dlg.box{font-size:15px}#e1-page .e1-dlg .bx{font-weight:700;color:#5b6575;margin-bottom:4px}#e1-page .e1-blank.sm{min-width:64px;text-align:center;font-weight:700}`;
+#e1-page .e1-dlg{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fafbfc;font-size:16px;line-height:1.55}#e1-page .e1-dlg p{margin:2px 0}#e1-page .e1-dlg b{display:inline-block;width:20px;color:#5b6575}#e1-page .e1-dlg.box{font-size:15px}#e1-page .e1-dlg .bx{font-weight:700;color:#5b6575;margin-bottom:4px}#e1-page .e1-blank.sm{min-width:64px;text-align:center;font-weight:700}#e1-page .e3-read{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fafbfc;display:flex;flex-direction:column;gap:8px}#e1-page .e3-read .ln{display:flex;gap:8px}#e1-page .e3-read .ln>b{flex:0 0 20px;color:#5b6575;font-size:15px;line-height:1.5}#e1-page .e3-read .en{font-size:17px;font-weight:600;line-height:1.45;color:#1d2433}#e1-page .e3-read .en b.hl{color:#2F5496;background:#e3ecfa;border-radius:4px;padding:0 1px}#e1-page .e3-read .ko{margin-top:2px;font-size:14.5px;line-height:1.45;color:var(--muted)}#e1-page .e3-read .capln{font-size:15px;line-height:1.5;color:#234c80;padding-bottom:8px;border-bottom:1px dashed var(--line)}#e1-page .e3-cap{font-size:15px;line-height:1.5;color:#234c80;background:#eef3fb;border-radius:8px;padding:8px 10px}#e1-page .e3-words{margin-top:-6px;font-size:14px;color:var(--muted)}#e1-page .e1-lead.q{font-weight:700}#e1-page .e1-sent.q2{font-size:18px}#e1-page .e1-dlg.names{display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:2px}#e1-page .e1-dlg.names p{display:contents}#e1-page .e1-dlg.names b{width:auto;white-space:nowrap}#e1-page .e1-dlg.psg{line-height:1.6}#e1-page .e3-opts .e1-opt:last-child{margin-bottom:0}#e1-page .e3-slots{display:flex;flex-direction:column;gap:8px}#e1-page .e3-slot{font-family:inherit;display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;min-height:46px;padding:9px 10px;border:2px dashed var(--tile-line);border-radius:10px;background:#f9f9f9;font-size:16px;font-weight:600;line-height:1.35;color:#1d2433}#e1-page .e3-slot i{flex:0 0 22px;height:22px;border-radius:50%;background:#e3ecfa;color:#2F5496;font-style:normal;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}#e1-page .e3-slot.filled{border-style:solid;border-color:#90caf9;background:#e8f1fd}#e1-page .e3-slot.lock{border-style:solid;border-color:#9fd6ae;background:var(--ok-bg)}#e1-page .e3-slot small{display:block;font-size:13.5px;font-weight:500;color:var(--muted);margin-top:3px}#e1-page .e3-slot:disabled{color:#1d2433;opacity:1}#e1-page .e3-slot .ph{font-size:14px;font-weight:500;color:var(--muted)}#e1-page .e3-opts.ox{display:flex;gap:10px}#e1-page .e3-opts.ox .e1-opt{flex:1;text-align:center;font-size:26px;font-weight:700;margin-bottom:0;min-height:60px}#e1-page .e3-stiles{display:flex;flex-direction:column;gap:8px}#e1-page .e1-tile.sent{display:flex;width:100%;align-items:flex-start;text-align:left;font-size:16px;padding:10px 12px;min-height:46px;line-height:1.35}#e1-page .e3-end{display:flex;flex-direction:column;gap:10px}#e1-page .e3-more{font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;padding:8px 12px;border:2px solid #2F5496;border-radius:12px;background:#fff;color:#2F5496}#e1-page .e3-more b{font-size:17px}#e1-page .e3-more small{font-size:13.5px;color:var(--muted)}#e1-page .e3-more.plain{border-color:var(--line);color:#394b60}`;
   // S1·S0 그림(시안 v2의 임시 SVG — 내가 남동생이 농구공을 던지는 모습을 보고 있다)
   const SCENE=`<svg class="e1-illus" viewBox="0 0 400 240" role="img" aria-label="학교 운동장에서 남동생이 농구 골대를 향해 공을 던지는 모습을 내가 보고 있는 장면"><defs><linearGradient id="e1sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f1fb"/><stop offset="1" stop-color="#f7fafd"/></linearGradient></defs><rect x="0" y="0" width="400" height="240" fill="url(#e1sky)"/><rect x="18" y="86" width="120" height="70" fill="#dfe6ee"/><rect x="18" y="80" width="120" height="8" fill="#c9d3de"/><g fill="#f7fafd"><rect x="30" y="98" width="16" height="14"/><rect x="56" y="98" width="16" height="14"/><rect x="82" y="98" width="16" height="14"/><rect x="108" y="98" width="16" height="14"/><rect x="30" y="124" width="16" height="14"/><rect x="56" y="124" width="16" height="14"/><rect x="82" y="124" width="16" height="14"/><rect x="108" y="124" width="16" height="14"/></g><rect x="0" y="156" width="400" height="84" fill="#e8dcc8"/><line x1="0" y1="156" x2="400" y2="156" stroke="#cdbfa6" stroke-width="2"/><path d="M250 232 A70 70 0 0 1 390 232" fill="none" stroke="#cdbfa6" stroke-width="2"/><rect x="346" y="58" width="8" height="140" fill="#596573"/><rect x="300" y="46" width="54" height="40" rx="3" fill="#f4f6f8" stroke="#596573" stroke-width="3"/><rect x="312" y="60" width="26" height="18" fill="none" stroke="#596573" stroke-width="2"/><ellipse cx="303" cy="86" rx="15" ry="4" fill="none" stroke="#C2410C" stroke-width="3"/><g stroke="#9aa5b1" stroke-width="1.5" fill="none"><path d="M289 88 L294 112"/><path d="M296 90 L298 114"/><path d="M303 90 L303 114"/><path d="M310 90 L308 114"/><path d="M317 88 L312 112"/><path d="M294 112 L312 112"/></g><path d="M262 64 Q282 36 298 70" fill="none" stroke="#15803D" stroke-width="2.5" stroke-dasharray="5 5"/><circle cx="265" cy="60" r="10" fill="#e07b2a" stroke="#9a4b12" stroke-width="2"/><path d="M255 60 H275 M265 50 V70 M258 53 Q265 60 258 67 M272 53 Q265 60 272 67" fill="none" stroke="#9a4b12" stroke-width="1.5"/><g stroke="#4a3a2f" stroke-width="6" stroke-linecap="round" fill="none"><path d="M232 92 L252 74 L262 66"/><path d="M222 94 L212 110 L224 118"/><path d="M228 128 L216 150 L224 170"/><path d="M236 128 L252 146 L246 168"/></g><rect x="218" y="88" width="26" height="42" rx="8" fill="#C2410C"/><text x="231" y="116" font-size="11" font-weight="700" fill="#fff" text-anchor="middle" font-family="system-ui, sans-serif">7</text><circle cx="231" cy="74" r="12" fill="#f3c9a4" stroke="#4a3a2f" stroke-width="2"/><path d="M219 70 Q231 58 243 70" fill="#4a3a2f"/><circle cx="96" cy="128" r="14" fill="#4a3a2f"/><rect x="78" y="142" width="36" height="52" rx="9" fill="#2F5496"/><g stroke="#2F5496" stroke-width="7" stroke-linecap="round" fill="none"><path d="M80 150 L68 186"/><path d="M112 150 L124 186"/></g><g stroke="#3b3f46" stroke-width="9" stroke-linecap="round" fill="none"><path d="M86 194 L84 226"/><path d="M106 194 L108 226"/></g><path d="M118 128 Q170 100 212 94" fill="none" stroke="#2F5496" stroke-width="1.5" stroke-dasharray="3 4" opacity=".8"/></svg>`;
 
@@ -2092,7 +2466,7 @@ const PA_ENGLISH_FINAL=(()=>{
   function tStart(){if(!timer)timer={ms:0,at:null};if(timer.at===null&&!document.hidden)timer.at=now();}
   function tTake(){if(!timer)return 0;let ms=timer.ms+(timer.at===null?0:now()-timer.at);timer.ms=0;timer.at=timer.at===null?null:now();return ms/1000;}
   // 쓴 시간을 오늘 기록에 더한다(E2 화면이면 E2 진도·앉은 자리에). 1초 이상이면 '최근 기록' 표시도 바꿔 다른 기기에 전해지게 한다.
-  function flushTime(){const s=tTake();if(s>0){if(cur&&cur.track===2){st2=addSec(st2,today,s);const z=s2();z.sec=(z.sec||0)+s;if(s>=1)stamp2();}else if(cur&&xOf(cur.track)){const X=xOf(cur.track);X.H.st=addSec(X.H.st,today,s);const z=X.sitOf();z.sec=(z.sec||0)+s;if(s>=1)X.stamp();}else{st=addSec(st,today,s);if(sit)sit.sec=(sit.sec||0)+s;if(s>=1)stamp();}}}
+  function flushTime(){const s=tTake();if(s>0&&lcur&&lcur.kind==='R')rsSec(lcur.scr,s);   /* v216 B2b: 대화·본문 앉은 자리 시간(결과 로그 e3 · e6의 duration) — B2b-1r: 시간 저장(lTime) 앞에 두어 같은 저장에 들어감 */if(s>0&&lcur)lTime(lcur.sid,s);   /* v216 B2-1: 지금 L 회차의 시간 t(대화·본문 · 문법 — 300초는 L t로 센다) */if(s>0&&!(lcur&&lcur.kind==='R')){   /* v216 B1b: 묶음별 sec(로그용)는 그대로 — 대화·본문 화면 시간은 문법 묶음에 더하지 않는다 */if(cur&&cur.track===2){st2=addSec(st2,today,s);const z=s2();z.sec=(z.sec||0)+s;if(s>=1)stamp2();}else if(cur&&xOf(cur.track)){const X=xOf(cur.track);X.H.st=addSec(X.H.st,today,s);const z=X.sitOf();z.sec=(z.sec||0)+s;if(s>=1)X.stamp();}else{st=addSec(st,today,s);if(sit)sit.sec=(sit.sec||0)+s;if(s>=1)stamp();}}}
   function newSit(){return {id:'e1-'+new Date().toISOString().replace(/[^0-9TZ]/g,''),date:today,items:[],sec:0};}
   function newSit2(){return {id:'e2-'+new Date().toISOString().replace(/[^0-9TZ]/g,''),date:today,items:[],sec:0};}
   function s2(){if(!sit2)sit2=newSit2();return sit2;}
@@ -2114,6 +2488,7 @@ const PA_ENGLISH_FINAL=(()=>{
         else{   // r6 지적 4: 저장 확인이 먼저 — 실패면 멈춤만(날짜 넘기기·마감·전송 없음). 저장되면 날짜 배정.
           if(timer&&live&&timer.at===null)timer.at=now();
           if(live&&!persisted())return holdHere();
+          try{sendL();}catch(_){}   // v216 B1b
           syncDay(null);
         }
       }else if(!document.hidden)resend();
@@ -2128,7 +2503,7 @@ const PA_ENGLISH_FINAL=(()=>{
     return p;
   }
   function frame(title,count){
-    const p=page();p.innerHTML=`<div class="e1"><div class="e1-body"><span class="e1-count">${esc(count||'')}</span></div><div class="e1-foot"><button class="e1-main" type="button"></button><button class="e1-home" type="button">홈으로</button></div></div>`;
+    const p=page();p.innerHTML=`<div class="e1"><div class="e1-body"><span class="e1-count">${esc(rg&&rp?'다시 '+(rp.i+1)+'/'+rp.ids.length:count||'')}</span></div><div class="e1-foot"><button class="e1-main" type="button"></button><button class="e1-home" type="button">홈으로</button></div></div>`;
     document.querySelector('.header-title').textContent='영어 · '+title;
     p.querySelector('.e1-home').onclick=()=>exit();
     const body=p.querySelector('.e1-body'),btn=p.querySelector('.e1-main');
@@ -2708,7 +3083,7 @@ const PA_ENGLISH_FINAL=(()=>{
   //  이미 고쳐 맞혔으면 맞힌 상태로, 다른 기기가 더 이른 날 본 문장이면 이번 답은 연습으로 기록한다. ③ o.solved = 이미 정답을 낸 연습('다음'으로 이어 감).
   // 후속 r1(v215 — E4·E5 r2 필수 1과 같음): 받은 기록의 재확인 실패일(noc)도 합친다(reconcile2가 합집합). v214까지는 성취·예약만 받아, T10을 연 채
   //  다른 기기의 그날 재확인 실패를 받으면 그날 T11이 열렸다(seq2는 noc가 있는 날 새 C 배열을 이월).
-  function sync2(){const r=readRemote2();if(!r)return false;const rc=reconcile2(st2,r);if(!rc)return false;st2.res=rc.res;st2.b=rc.b;st2.noc=rc.noc;return true;}
+  function sync2(){if(rg)return false;   /* v216 STEP403: 문법 다시 하기 중에는 받은 기록을 합치지 않는다(빈 사본에 이미 푼 결과가 들어와 '이미 놓았어요'로 바뀌지 않게) */const r=readRemote2();if(!r)return false;const rc=reconcile2(st2,r);if(!rc)return false;st2.res=rc.res;st2.b=rc.b;st2.noc=rc.noc;return true;}
   function writeScreen2(title,lead,o,done){
     const c=S2['t-amelia'],f=frame(title,'1/1'),good=o.good,bad=o.bad,RS=st2.res;let key=o.key,help=o.help;
     const stageOf=R=>key&&R[key]===bad?(o.stage&&R[o.stage+'w3']?3:o.stage&&R[o.stage+'w2']?2:1):0;
@@ -2892,7 +3267,7 @@ const PA_ENGLISH_FINAL=(()=>{
   // r6(Codex r5 지적 2): 이 기기가 그 회차에 첫 제출을 낸 채(마감 전) 나간 재확인 화면은 같은 날 다시 열면 그 화면으로 이어 간다.
   //  다른 기기가 같은 회차를 마쳐 예약의 마지막 날이 오늘이 되어도(resumable2는 새로 열지 않음) 열린 문항을 다른 화면이 덮어 이 기기 제출이 마감·기록되지 않는 일을 막는다.
   //  이 기기가 냈는지는 풀던 화면의 첫 제출(cur.own)로만 안다 — 다른 기기 결과만 받은 열린 화면은 r5처럼 다시 열지 않는다. 회차는 연 회차 그대로(더 쓰지 않음).
-  function ownOpen2(s2st,c,date){const o=s2st&&s2st.open;if(!o||o.date!==date||!c||c.key!==o.key||!c.own||(s2st.done||[]).includes(date))return null;
+  function ownOpen2(s2st,c,date,gx){const o=s2st&&s2st.open;if(!o||o.date!==date||!c||c.key!==o.key||!c.own||(!(gx&&gx.extra)&&(s2st.done||[]).includes(date)))return null;
     const it=itemOf2(o.key);if(!it||it.type!=='b')return null;const g=gradedOpen2(s2st);return g&&c.own[g.r.bkey]?it:null;}
   const curKey=it=>it.track===2?keyOf2(it):xOf(it.track)?xOf(it.track).keyOf(it):keyOf(it);
   function render(item,opt){
@@ -2957,15 +3332,17 @@ const PA_ENGLISH_FINAL=(()=>{
     else if(xOf(item.track)){const X=xOf(item.track);if(cur&&cur.track===X.TR&&cur.own)r={...r,own:cur.own};X.H.st=X.complete(X.H.st,today,item,r);X.H.st.open=null;X.stamp();X.sitOf().items.push(X.token(item,r,X.H.st));}   // r5: 이 기기 첫 제출(미확인 행)
     else{st=complete(st,today,item,r);st.open=null;stamp();const tk=token(item,r);if(sit)sit.items.push(tk);}
     cur=null;
-    if(!save())return saveBlocked();
+    if(!save())return saveBlocked(()=>{rgMark(item);next();});   // v216 STEP403: 다시 저장으로 넘어간 문항도 목록에
+    rgMark(item);   // v216 STEP403: 마친 문법 문항을 오늘 한 것 다시 하기 목록에(이 기기 브라우저만 · 보내지 않음 · 실패해도 진도 그대로)
     next();
   }
   function next(){
     if(!rollDay())return saveBlocked();   // r6
-    const a=advanceK(st,st2,E4X.H.st,E5X.H.st,today);
+    if(lcur&&lcur.kind==='G'&&!gLiveNow()){lcur=null;return rRun(()=>lStart(false));}   // v216 B1b(README B §10 5): 문법 다음 문항 전 — 살아 있는 회차가 아니면 쓰지 않고 다시 배정
+    const a=lcur&&lcur.kind==='G'?gPlan(false):advanceK(st,st2,E4X.H.st,E5X.H.st,today);
     if(a.st1!==st||a.st2!==st2||a.st4!==E4X.H.st||a.st5!==E5X.H.st){if(a.st1!==st){st=a.st1;stamp();}if(a.st2!==st2){st2=a.st2;stamp2();}if(a.st4!==E4X.H.st){E4X.H.st=a.st4;E4X.stamp();}if(a.st5!==E5X.H.st){E5X.H.st=a.st5;E5X.stamp();}if(!save())return saveBlocked();}
     const p=a.p;
-    if(p.type==='stop')return endDay(p.reason);
+    if(p.type==='stop')return lcur&&lcur.kind==='G'?gEnd(p.reason):endDay(p.reason);   // v216 B1b: 문법 회차 끝
     render(p);
   }
   // r4 날짜 배정(아래 큰 버튼·화면 다시 보임 공통 — r3 reroute 대체): 날짜가 바뀌었으면 앱을 새로 열 때와 같은 그날 배정(S8W·T10 먼저 등).
@@ -2999,10 +3376,11 @@ const PA_ENGLISH_FINAL=(()=>{
     // r6: 마감(한 경로) → 전날 앉은 자리 닫기. 둘 다 저장되기 전에는 날짜를 넘기지 않고 멈춘다(로그·전송 없음).
     if(!settleClose())return holdHere();
     if(!rollDay())return holdHere();
-    const a=advanceK(st,st2,E4X.H.st,E5X.H.st,today);
+    if(lcur&&(lcur.kind==='R'||!gLiveNow())){lcur=null;return rRun(()=>lStart(false));}   // v216 B1b: 대화·본문 화면 · 살아 있지 않은 문법 회차 — 들어올 때처럼(planL이 답한 날로 닫음)
+    const a=lcur&&lcur.kind==='G'?gPlan(false):advanceK(st,st2,E4X.H.st,E5X.H.st,today);
     if(a.st1!==st){st=a.st1;stamp();}if(a.st2!==st2){st2=a.st2;stamp2();}if(a.st4!==E4X.H.st){E4X.H.st=a.st4;E4X.stamp();}if(a.st5!==E5X.H.st){E5X.H.st=a.st5;E5X.stamp();}
     const p=a.p;
-    if(p.type==='stop')return endDay(p.reason);
+    if(p.type==='stop')return lcur&&lcur.kind==='G'?gEnd(p.reason):endDay(p.reason);   // v216 B1b
     if(cur&&curKey(p)===cur.key){
       const px=xOf(p.track);if(px){const S=px.H.st;if(S.open&&S.open.key===cur.key&&S.open.date!==today&&px.seenTarget(S,cur.key,null))return render(p,{dayNote:true});}
       // r2: 날짜가 바뀐 채 열려 있던 E2 C 문장(첫 제출 전)은 그대로 이어 받지 않고 다시 연다 → render가 노출됨·미채점으로 표시하고 연습 화면.
@@ -3015,7 +3393,7 @@ const PA_ENGLISH_FINAL=(()=>{
   }
   // 하루 끝(원고 E2 v1.3 §6·§10 — E1·E2 공통 화면 하나). E1을 마치고 남은 시간에 E2를 이어 가는 날은 planJ가 E2 화면을 주므로 여기 오지 않는다.
   function endDay(reason){
-    flushTime();
+    flushTime();lcur=null;   // v216 B1b
     const e4o=e4Open(st,st2),xDone=XB.map(X=>active(X.H.st,today)&&X.fin(X.H.st));   // E4·E5 완료(원고 E4E5 §6: 그 묶음 순서·시험처럼·이월 C·재확인 B가 모두 끝난 날)
     const e2Done=active(st2,today)&&e2Fin(st2),allDone=e2Done&&e1Fin(st)&&(!e4o||XB.every(X=>X.fin(X.H.st)));   // E4가 열린 뒤에는 E4·E5까지 끝나야 '다음 묶음' 문장
     if(active(st,today)&&!st.done.includes(today)){st=stopDay(st,today);stamp();}
@@ -3025,11 +3403,7 @@ const PA_ENGLISH_FINAL=(()=>{
     if(!save())return saveBlocked(()=>endDay(reason));   // r4: 하루 끝 기록을 저장하지 못하면 끝 화면 대신 멈춤
     if(!closeSitting(reason))return saveBlocked(()=>endDay(reason));   // r6
     live=false;timer=null;
-    const f=frame('오늘 영어 끝','');
-    const msg=e2Done?'둘째 묶음을 모두 마쳤어요.'+(allDone?' 다음 묶음을 준비하고 있어요.':''):reason==='end'?'첫 묶음을 모두 마쳤어요. 다음 묶음을 준비하고 있어요.':reason==='wait'?'다음 영어를 준비하고 있어요.':'오늘 영어는 여기까지예요.';
-    // E4·E5를 모두 마친 날 = '오늘 영어는 여기까지예요.' + 줄 바꿈 + '셋째·넷째 묶음을 모두 마쳤어요.'(원고 v1.2 — E5 뒤 '다음 묶음' 문장 없음, JH 11/24)
-    const xi=xDone.lastIndexOf(true),lines=xi>=0?[DAY_END,XB[xi].done]:e4o&&reason==='end'?[DAY_END,E5X.done]:null;
-    f.add(lines?`<p class="e1-done">${lines.map(esc).join('<br>')}</p>`:`<p class="e1-done">${esc(msg)}</p>`);f.main('홈으로',true,()=>exit());
+    endShow(endMsg(reason,{e4o,xDone,e2Done,allDone}));   // v216 B2b: 완료 화면(사양 v1.5 §3-1 · §8 — 큰 '홈으로' 하나 · 하나 더 하기 · 오늘 한 것 다시 하기)
   }
   // r6: 로그 한 줄 계산(순수 함수) — GAS v25 행 합치기 재계산과 같은 규칙(sim에서 대조).
   function logRecord(s){
@@ -3071,6 +3445,7 @@ const PA_ENGLISH_FINAL=(()=>{
   const tryLog2=s=>{try{writeLog2(s);return true;}catch(e){console.warn('[e2-log]',e&&e.message);return false;}};
   // 앉은 자리 닫기 — r6: 결과 로그를 진도와 함께 먼저 저장(held) → 저장 성공 뒤에만 로그 쓰기·전송. 저장 실패면 되돌리고 false. E1·E2 앉은 자리 각자.
   function closeSitting(reason){
+    rsClose(reason);   // v216 B2b: 대화·본문(E3 · E6) 앉은 자리 → 결과 로그(진도를 막지 않음 — 진도는 L이 이미 저장)
     if(!sit&&!sit2&&!XB.some(X=>X.H.sit))return true;
     if(preview){sit=null;sit2=null;for(const X of XB)X.H.sit=null;return true;}
     const was={sit,sit2,held:held.slice(),held2:held2.slice(),xs:XB.map(X=>({sit:X.H.sit,held:X.H.held.slice()}))};
@@ -3085,12 +3460,13 @@ const PA_ENGLISH_FINAL=(()=>{
     // r4: 저장되기 전에는 홈으로도 나가지 않는다(저장된 것과 화면이 어긋나지 않게). 다시 누르면 다시 저장해 본다.
     // r6 지적 1: 날짜가 바뀐 채 홈으로 가면 그 순간 채점한 문항을 채점한 날로 마감(한 경로) → 전날 앉은 자리 닫기 → 홈. 저장 실패면 멈춤.
     if(live){flushTime();if(PA_PROGRESS.day()!==today&&!settleClose())return holdHere();if(!save())return holdHere();if(!closeSitting('exit'))return holdHere();live=false;}
-    timer=null;
+    timer=null;lcur=null;rgLeave();   // v216 B1b · STEP403: 문법 다시 하기 중이면 연습 자리를 되돌린 뒤 나감
     if(typeof goHome==='function')goHome();else showPage('home-page');
   }
   // 화면을 하는 중이 아닐 때(앱 열기·홈·다시 보일 때·연결될 때): 보내지 못한 진도와 기록하지 못한 결과 로그를 다시(E1·E2 각자).
   function resend(){
     if(live||busy)return;
+    try{sendL();}catch(_){}   // v216 B1b: 앱 열기 · 다시 보일 때 — 넣지 못한 L을 다시(잠금 안 · 같은 사건은 한 번만 감)
     try{
       if(typeof PA_RUNTIME!=='undefined'&&PA_RUNTIME.preview)return;
       if(typeof PA_STORAGE==='undefined'||typeof PA_PROGRESS==='undefined')return;
@@ -3158,6 +3534,13 @@ const PA_ENGLISH_FINAL=(()=>{
       // r6: 홈 카드 = 실제 마감 결과(화면 중·시작 중·미리보기면 같은 계산의 사본)
       const dry=live||busy||!!(typeof PA_RUNTIME!=='undefined'&&PA_RUNTIME.preview);
       const {o,s,useRemote}=settleStored(date,dry),q=settleStored2(date,dry),z=q.s,qx=XB.map(X=>X.settleStored(date,dry)),z4=qx[0].s,z5=qx[1].s;
+      // v216 B1b: 홈 카드 — 합친 L 기록 + 네 묶음(사양 v1.4 §3-1: 기본을 마친 날은 추가 회차를 하다 나가도 완료 · 시안 v1.1 engStatus). 그 밖은 v215 판정 그대로(문구 정리는 B2).
+      const sts=[s,z,z4,z5],V=viewL(),gr=!!(resumableK(s,z,z4,z5,date)||ownOpen2(z,q.o.cur,date)||XB.some((X,i)=>X.ownOpen(qx[i].s,qx[i].o.cur,date)));
+      if(V.ends.has(date)||sts.some(x=>x.done.includes(date))){
+        const mine=!!L.decode(rawL().tokens).ends[date]||o.st.done.includes(date)||q.o.st.done.includes(date)||qx.some(x=>x.o.st.done.includes(date));
+        return '✓ 오늘 영어 완료'+(mine?'':' (다른 기기)');}
+      if(L.resumeOf(V))return '하던 곳에서 이어 하기';
+      if(!gr){const pl=planL(V,recsL(),sts,date,{});if(pl.type==='new'&&pl.kind==='R')return '하루 5분';}   // 대화·본문 차례(시안 v1.1)
       if(resumableK(s,z,z4,z5,date)||(!s.done.includes(date)&&ownOpen2(z,q.o.cur,date))||(!s.done.includes(date)&&XB.some((X,i)=>X.ownOpen(qx[i].s,qx[i].o.cur,date))))return '하던 곳에서 이어 하기';
       const p=planK(s,z,z4,z5,date),open2=e2Open(s);
       // E4가 열린 뒤(원고 E4E5 §6): E2 §10 판정 순서에 묶음 이름만 바꿔(셋째·넷째) — '넷째 묶음 완료'에서 끝(다음 묶음 준비 중 없음, 화면 시안 검토 채택).
@@ -3181,8 +3564,8 @@ const PA_ENGLISH_FINAL=(()=>{
       return '하루 5분 · 문장 만들기';
     }catch(_){return '영어 기록 확인이 필요해요';}
   }
-  async function start(){
-    if(busy)return;busy=true;
+  async function start(more){   // v216 B2b: more === true = 완료 화면의 '하나 더 하기' · '하던 것 이어 하기'
+    if(busy)return;busy=true;rgLeave();   // STEP403: 문법 다시 하기의 연습 자리가 남아 있으면 되돌리고 시작
     const el=document.getElementById('english-support-status');
     try{
       preview=!!(typeof PA_RUNTIME!=='undefined'&&PA_RUNTIME.preview);
@@ -3217,21 +3600,594 @@ const PA_ENGLISH_FINAL=(()=>{
       if(!settleClose())throw Error('storage');
       if(held.length||held2.length||XB.some(X=>X.H.held.length)){if(!save())throw Error('storage');flushHeld();}
       share();
-      const res=resumableK(st,st2,E4X.H.st,E5X.H.st,today)||(!st.done.includes(today)&&ownOpen2(st2,cur&&cur.track===2?cur:null,today))||(!st.done.includes(today)&&XB.map(X=>X.ownOpen(X.H.st,cur&&cur.track===X.TR?cur:null,today)).find(Boolean))||null;
-      const a=res?{st1:st,st2,st4:E4X.H.st,st5:E5X.H.st,p:res}:advanceK(st,st2,E4X.H.st,E5X.H.st,today);
-      if(a.st1!==st){st=a.st1;stamp();}if(a.st2!==st2){st2=a.st2;stamp2();}if(a.st4!==E4X.H.st){E4X.H.st=a.st4;E4X.stamp();}if(a.st5!==E5X.H.st){E5X.H.st=a.st5;E5X.stamp();}
-      if(a.p.type==='stop'){save();share();if(el)el.textContent=status(today);return;}
+      // v216 B1b: 하루 배정 = planL 되풀이(README B §10 1 · 시험 구동부 App.start). 앱 열기 때 넣지 못한 L을 다시 넣어 본다(sendL).
+      try{sendL();}catch(_){}
+      await rsTabLock();if(rsMe)rsClose('exit');   // v216 B2b-1r2: 탭 잠금을 받은 뒤에야 자리를 만든다(살아 있는 탭의 자리를 다른 탭이 거두지 않게) · 지난번 나가기와 엇갈려 남은 이 탭의 자리는 닫음
+      await rsRecover();   // v216 B2b-1r: 지난번에 닫지 못한 대화·본문 앉은 자리(탭이 닫힘 · 로그 쓰기 실패) → 결과 로그(e3 · e6). 다른 탭이 아직 쥔 자리는 그대로 · 진도는 막지 않음
+      const pr=await lStart(more===true);   // v216 B2b: '하나 더 하기' · '하던 것 이어 하기' = start(true)(사양 v1.5 §3-1 · §3-2)
+      if(pr.to==='end'||pr.to==='wait'){save();share();if(el)el.textContent=status(today);
+        if(pr.to==='end'||more===true){page();showPage('e1-page');endShow(endMsg('unit',endFacts()));}   // v216 B2b: 완료한 날 카드 → 완료 화면(하루 끝 표시를 다시 붙이지 않음) · 하나 더에서 열 것이 없으면 완료 화면
+        return;}
+      if(pr.to==='blocked')throw Error('storage');
       sit=newSit();
       if(!save())throw Error('storage');
       page();live=true;timer=null;showPage('e1-page');tStart();
-      if(res)render(res);else next();
+      lGo(pr);
     }catch(e){if(el)el.textContent='영어를 시작하지 못했어요. 저장 공간과 연결을 확인한 뒤 다시 눌러 주세요.';console.error('[e1-start]',e);}
     finally{busy=false;}
   }
+  // ── v216 B1b: 대화·본문(E3·E6) 화면 mkR · L 회차 배선(README B §10의 다섯 줄 · 시험 구동부 App과 같은 순서) ──
+  //  화면은 RSCR(원고 v1.3 부록 A를 빌드가 옮긴 자료)만 보고 그린다. 조각 모양은 시안 v1.1(mock_app.js의 view)과 같고, CSS는 빌드가 mock_extra.css에서 옮긴다.
+  //  기록(첫 답 a · 다른 날 다시 k · 놓기 시도 w · 회차 s · 열린 자리 o · 하루 끝 e)은 모두 saveL 한 곳. 화면은 저장 뒤 합친 기록(viewL)으로 다시 그린다.
+  //  시간(B2-1): flushTime이 지금 회차(lcur)의 시간 t에 넣는다(lTime) — 대화·본문은 '다음'(rNext) 맨 앞, 문법은 문항을 마칠 때(v215 finishItem — '다음'을 누른 순간 · 바로 next로 이어짐)에 먼저 넣고 300초를 판정한다.
+  //  B2b-1: 하루 끝 버튼 셋(endShow · lMore) · 하나 더 = start(true) · 오늘 한 것 다시 하기(rp* — 아무것도 쓰지 않음, JH 11/27) · 결과 로그 e3 · e6(rs* — 앉은 자리마다).
+  //  B2b-1r(Codex 11/28 HOLD 네 건 · Cowork 자체 점검): 결과 로그 줄마다 전송 시각 · 다시 하기 목록 = 누른 때의 학습일 · 기기 기록별 · 앉은 자리는 탭마다(열쇠는 답과 같은 저장) ·
+  //   멈춘 추가 문법 회차를 '하나 더'가 닫고 다음 것 · '하나 더' 시작 실패 때 버튼을 다시 켬.
+  //  B2b-1r3(Codex 11/28 3차): e3 · e6 로그 키는 rsWrite 한 곳만 씀(index.html 정리는 건너뜀) · 화면 열쇠마다 한 번(이어 쓴 줄) · 줄을 쓰면 전송을 다시 예약.
+  //  B2b-1r2(Codex 11/28 2차): 줄 쓰기 · 거두기는 L 잠금 안 · 살아 있는 탭은 탭 잠금(시작 때 받음)으로 · 거둬진 이 탭의 자리는 새 자리로 · 날 바뀐 완료 화면의 버튼은 둘 다 카드.
+  //  B2b-2a(STEP393 · 사양 v1.5 §3-6 · JH 11/27): 순서 놓기 맞은 칸 = 같은 기기 · 브라우저에서만 복원(rLk* — L 토큰 · 자리 기록과 다른 키 · 보내지 않음).
+  //  B2b-2a r2(STEP394 · Codex STEP393 확인 HOLD): 시도의 맞은 칸에는 그 시도가 저장 때 부여받은 오답 수를 붙인다(저장 뒤 다시 읽은 합친 수가 아님) · 맞은 칸 쓰기는 L 잠금 안 · 더 큰 오답 수의 기록은 덮지 않음.
+  //  문법 화면 다시 하기 = g_replay.js(STEP403 — rg* · 이 파일 바로 뒤에 넣음). 과학 · 판 표지는 exam_support.js · sw.js(README B §27~§31).
+  const RCIRC='①②③④⑤',RXS=['M11a','M11b','N11a','N11b'],LMAX=50;
+  //  lcur 지금 L 회차 — 대화·본문 {kind:'R',sid,pos,scr,k,d} · 문법 {kind:'G',sid} · 없음 null. lgen 화면 세대(기다리는 사이 화면이 바뀌었으면 그 누름은 버림).
+  //  rmem 이 탭에서만 쓰는 화면 모습(고른 보기 · 놓던 칸 · 맞은 칸) — 저장하지 않는다(기록에는 결과 · 오답 수 · 본 도움만 — 사양 v1.4 §6-1). 맞은 칸만 따로 이 기기에 남긴다(rLk* — B2b-2a).
+  let lcur=null,lbusy=false,lgen=0,lq=Promise.resolve();const rmem={};
+  const rKey=c=>c.sid+'|'+c.pos+'|'+c.scr+'|'+(c.k||0),rMem=c=>rmem[rKey(c)]||(rmem[rKey(c)]={});
+  const lSts=()=>[st,st2,E4X.H.st,E5X.H.st];
+  const rKind=id=>RSCR[id].exam?'exam':RSCR[id].kind;
+  function rPos(id){const x=RSCR[id];if(x.exam)return {title:x.etitle,n:RXS.indexOf(id)+1,of:RXS.length};
+    const s=(x.unit==='E3'?C3:C6).sessions.find(y=>y.no===x.no);return {title:x.title,n:s.screens.findIndex(y=>y.id===id)+1,of:s.screens.length};}
+  // ── 화면 조각(시안 v1.1 view와 같은 모양) ──
+  const rLead=(t,c)=>`<p class="e1-lead${c?' '+c:''}">${esc(t)}</p>`;
+  const rNote=(t,k)=>`<p class="e1-note${k?' '+k:''}">${esc(t)}</p>`;
+  const rBlank=s=>esc(s).replace(/_{4,}/g,'<span class="e1-blank sm">&nbsp;</span>').replace(/\(\s{3,}\)/g,'('+'&nbsp;'.repeat(12)+')');
+  function rBold(en,list){let h=esc(en);for(const b of list||[])h=h.split(esc(b)).join('<b class="hl">'+esc(b)+'</b>');return h;}
+  function rDlg(lines){const names=lines.some(l=>l.who&&l.who.length>1);
+    return `<div class="e1-dlg${names?' names':''}">`+lines.map(l=>`<p>${l.who?`<b>${esc(l.who)}</b>`:''}<span>${rBlank(l.en)}</span></p>`).join('')+'</div>';}
+  function rRead(x){const who=x.lines.some(l=>l.who);
+    return '<div class="e3-read">'+(x.caption?`<p class="capln">${esc(x.caption)}</p>`:'')
+      +x.lines.map(l=>`<div class="ln">${who?`<b>${esc(l.who)}</b>`:''}<div><p class="en">${rBold(l.en,x.bold)}</p><p class="ko">${esc(l.ko)}</p></div></div>`).join('')+'</div>';}
+  //  st.ans 답함 · st.pick 고른 보기(모르면 null — 다른 기기에서 답함 · 다시 열기: 정답만 표시) · st.res 결과(ok · fail · unsure)
+  function rOpts(x,st,num){const a=x.answer-1,p=st.pick,on=!!st.ans,ox=x.opts.length===2&&x.opts[0]==='○';
+    return '<div class="e3-opts'+(ox?' ox':'')+'">'+x.opts.map((o,i)=>`<button type="button" class="e1-opt${on&&i===a?' ok':''}${on&&p===i&&i!==a?' no':''}" data-opt="${i}" ${on?'disabled':''}>${num?RCIRC[i]+' ':''}${esc(o)}</button>`).join('')+'</div>'
+      +(on?rNote(x.expl,st.res==='ok'?'ok':'info'):'');}
+  //  st.slots 놓인 타일 키 · st.lock 맞은 칸 · st.wrong 오답 수 · st.done 맞힘(ok) · 정답 봄(shown) · st.hint 본 도움 줄
+  function rOrder(x,st){const n=x.tiles.length,T=Object.fromEntries(x.tiles.map(t=>[t.key,t]));
+    const slots=st.slots||Array(n).fill(null),lock=st.lock||[],used=new Set(slots.filter(Boolean)),ph=!used.size&&!st.wrong;
+    let h='<div class="e3-slots">'+slots.map((k,i)=>`<button type="button" class="e3-slot${k?' filled':''}${lock[i]||st.done?' lock':''}" data-slot="${i}" ${k&&!st.done&&!lock[i]?'':'disabled'}><i>${i+1}</i><span${!k&&i===0&&ph?' class="ph"':''}>${k?esc(T[k].en)+(st.done?`<small>${esc(T[k].ko)}</small>`:''):(i===0&&ph?'👆 아래 문장을 순서대로 탭하세요':'')}</span></button>`).join('')+'</div>';
+    if(!st.done){const rest=x.show.filter(k=>!used.has(k));
+      h+=rest.length?'<div class="e3-stiles">'+rest.map(k=>`<button type="button" class="e1-tile sent" data-tile="${k}">${esc(T[k].en)}</button>`).join('')+'</div>':'';}
+    if(st.done==='shown')h+=rNote('순서는 이래요.','info');else if(st.done)h+=rNote(x.ok,'ok');else if(st.hint)h+=rNote(st.hint);
+    return h;}
+  // 한 화면 = {title,count,body,btn,on}(순수 — 시험 · 시안 대조용으로도 내보냄)
+  function rView(id,st){st=st||{};const x=RSCR[id],k=rKind(id),ps=rPos(id);let body='',btn='다음',on=false;
+    if(k==='read'){body=rLead(x.lead)+rRead(x)+(x.note?rNote(x.note,'info'):'');btn=x.button;on=true;}
+    else if(k==='choose'){const q=x.q.split('\n');
+      body=rLead(x.lead)+(x.block?rDlg(x.block):'')+(x.words?`<p class="e3-words">${esc(x.words)}</p>`:'')+rLead(q[0],'q')+(q[1]?`<p class="e1-sent q2">${esc(q[1])}</p>`:'')+rOpts(x,st,x.opts.length>2);on=!!st.ans;}
+    else if(k==='choose_text'){
+      body=(x.caption?`<p class="e3-cap">${esc(x.caption)}</p>`:'')+rLead(x.lead)+`<p class="e1-sent" style="font-size:18px">${esc(x.q)}</p><p class="e1-ko" style="font-size:16px;font-weight:600">${esc(x.gloss)}</p>`+rOpts(x,st,true);on=!!st.ans;}
+    else if(k==='order'){body=rLead(x.lead)+rOrder(x,st);if(st.done)on=true;else{btn='확인';on=(st.slots||[]).length>0&&(st.slots||[]).every(Boolean);}}
+    else{body=rLead(x.lead)+(x.frame?rDlg(x.frame):'')
+        +(x.box?'<div class="e1-dlg box"><p class="bx">〈보기〉</p>'+Object.entries(x.box).map(([kk,v])=>`<p>(${kk}) ${esc(v)}</p>`).join('')+'</div>':'')
+        +(x.passage?`<div class="e1-dlg box psg"><p>${esc(x.passage.join(' '))}</p></div>`:'')+rOpts(x,st,true);on=!!st.ans;}
+    return {title:ps.title,count:ps.n+'/'+ps.of,body,btn,on};}
+  // ── B2b-2a: 순서 놓기 맞은 칸(같은 기기 · 브라우저 — 사양 v1.5 §3-6 · JH 2026-11-27) ──
+  //  '확인'에서 틀린 순간에만(오답 수를 저장한 뒤) 그 화면 — 회차 · 자리 · 화면 · 다른 날 다시 번호(rKey) — 의 맞은 칸과 그때의 오답 수를 이 기기 브라우저에 적는다.
+  //  L 토큰 · 자리 기록(sit)과 다른 키라 보내지 않는다(서버 · 시트 · 동기화 그대로). 다시 열면 그 화면이 아직 끝나지 않았고 합친 기록의 오답 수가 적어 둔 것과 같을 때만
+  //  맞은 칸을 잠근 채 되살린다 — 다른 기기에는 이 키가 없으니 칸을 비우고 오답 수 · 본 도움만 이어받는다(지금처럼). '확인' 전에 놓던 칸은 적지 않는다.
+  //  편의 기록이라 잃어도 오답 수 · 도움은 L에 남는다: 저장 공간이 모자라면 적지 않는다(퀴즈 로그 정리를 부르지 않음). 오늘 한 것 다시 하기(rp*)는 쓰지도 읽지도 않는다.
+  //  정리: 적을 때 끝난 화면 · 14일 지난 것 · 40개 넘는 옛것을 뺌 · 그 화면을 맞히거나 정답을 보면 그 칸을 뺌.
+  const RLK='pa_english_2026_final_rs_lock_v1',RLK_DAYS=14,RLK_MAX=40;
+  function rLkAll(){try{const o=JSON.parse(PA_STORAGE.getItem(RLK)||'{}');return o&&typeof o==='object'&&!Array.isArray(o)?o:{};}catch(_){return {};}}
+  function rLkGet(c,n){if(prevL())return null;const e=rLkAll()[rKey(c)];
+    return e&&Number.isInteger(e.w)&&e.w>0&&Array.isArray(e.l)&&e.l.length===n?e:null;}
+  //  B2b-2a r2: 이미 적힌 같은 화면의 기록이 더 큰 오답 수(= 더 뒤 시도 — 같은 브라우저의 오답 수는 L 잠금 안에서만 오른다)면 덮지 않는다(늦게 재개한 탭 · Codex STEP393 확인 경우 2).
+  function rLkSet(c,e){if(prevL())return;try{const o=rLkAll(),V=viewL(),now=Date.now(),z0=o[rKey(c)];if(e){if(z0&&Number(z0.w)>e.w)return;o[rKey(c)]=e;}else if(!(rKey(c) in o))return;else delete o[rKey(c)];
+      for(const kk of Object.keys(o)){const z=o[kk],p=kk.split('|'),cc={sid:p[0],pos:+p[1],scr:p[2],k:+p[3]||0};
+        if(!z||!(Number(z.at)>now-RLK_DAYS*86400000)||!RSCR[cc.scr]||rDone(V,cc))delete o[kk];}
+      for(const kk of Object.keys(o).sort((a,b)=>o[b].at-o[a].at).slice(RLK_MAX))delete o[kk];
+      PA_STORAGE.setItem(RLK,JSON.stringify(o));}catch(_){}}
+  //  쓰기는 L과 같은 잠금 안에서(같은 브라우저 탭끼리 읽고-쓰기가 엇갈려 더 뒤 시도의 칸을 지우지 않게) — 잠금이 없는 브라우저는 바로.
+  function rLkPut(c,e){return lockL(()=>{rLkSet(c,e);return true;});}
+  // 화면 모습 = 합친 기록 V(+ 이 탭의 rmem). 같은 날 다시 열면 답한 모습(해설 · 도움 줄 포함), 놓기는 오답 수 · 본 도움을 이어받는다(사양 v1.4 §3-6).
+  //  맞은 칸은 L 기록에 없다 — 이 탭에서 오답 수가 그대로면 rmem에서, 아니면 이 기기에 적어 둔 맞은 칸(rLk — 오답 수가 같을 때만)에서 되살린다. 다른 기기에서는 비움(B2b-2a · 사양 v1.5 §3-6).
+  function rState(V,c){const id=c.scr,x=RSCR[id],k=rKind(id),m=rmem[rKey(c)]||{},rec=c.k?V.checks[L.ckey(id,c.k)]:V.screens[id];
+    if(k==='read')return {};
+    if(k==='order'){const n=x.tiles.length,T=V.tries[L.tkey(id,c.k)]||{w:0,h:0};
+      if(rec)return {done:rec.r==='shown'?'shown':'ok',slots:x.answer.slice()};
+      const same=m.w===T.w,e=same&&m.lock?null:rLkGet(c,n),
+        lock=same&&m.lock?m.lock.slice():e&&e.w===T.w?e.l.map(b=>!!b):Array(n).fill(false),slots=lock.map((b,i)=>b?x.answer[i]:null);
+      if(same&&m.slots)m.slots.forEach((kk,i)=>{if(kk&&!slots[i]&&!slots.includes(kk))slots[i]=kk;});
+      return {slots,lock,wrong:T.w,hint:T.h?x.hints[Math.min(T.h,2)-1]:''};}
+    if(!rec)return {};
+    const a=x.answer-1,res=rec.unsure?'unsure':rec.r;
+    return {ans:true,res,pick:res==='ok'?a:(m.pick!=null?m.pick:null)};}
+  // 앱 v215 reveal과 같은 일: 해설 · 도움 줄이 아래 버튼 줄에 가리면 보이게
+  function rReveal(){try{const p=document.getElementById('e1-page'),foot=p&&p.querySelector('.e1-foot'),ns=p?p.querySelectorAll('.e1-note'):[],el=ns.length?ns[ns.length-1]:null;if(!foot||!el)return;
+    const fr=foot.getBoundingClientRect(),r=el.getBoundingClientRect();
+    if(r.bottom>fr.top-4||r.top<0){el.style.scrollMarginBottom=Math.ceil(fr.height+12)+'px';el.style.scrollMarginTop='12px';el.scrollIntoView({block:'nearest'});}}catch(_){}}
+  function rShow(c){const g=++lgen,V=viewL(),st=rState(V,c),v=rView(c.scr,st),f=frame(v.title,v.count),k=rKind(c.scr);
+    f.add(v.body);const body=f.body;
+    if(k==='order'&&!st.done){const m=rMem(c);m.w=st.wrong;m.lock=st.lock;m.slots=st.slots.slice();
+      f.main('확인',v.on,()=>{if(!lbusy&&g===lgen)rRun(()=>rCheck(c,g));});
+      body.onclick=ev=>{const b=ev.target.closest('button');if(!b||b.disabled||lbusy||g!==lgen)return;
+        if(b.dataset.tile){const i=m.slots.indexOf(null);if(i<0)return;m.slots[i]=b.dataset.tile;return rShow(c);}
+        if(b.dataset.slot!=null){const i=+b.dataset.slot;if(m.lock[i])return;m.slots[i]=null;return rShow(c);}};}
+    else if(k!=='read'&&k!=='order'&&!st.ans){f.main('다음',false,null);
+      body.onclick=ev=>{const b=ev.target.closest('button[data-opt]');if(!b||b.disabled||lbusy||g!==lgen)return;
+        gate(()=>{if(g!==lgen||lbusy)return;body.querySelectorAll('.e1-opt').forEach(o=>{o.disabled=true;});rRun(()=>rPick(c,+b.dataset.opt,g));},body);};}
+    else f.main(v.btn,true,()=>{if(!lbusy&&g===lgen)rRun(()=>k==='read'?rReadNext(c,g):rNext(c));});
+    return g;}
+  // ── 기록(시험 구동부 App.answer · App.tryOrder와 같은 쓰기 · 모두 saveL) ──
+  const rPutTo=(b,c,r)=>{const id=c.scr;if(c.k){const kk=L.ckey(id,c.k);b.checks[kk]=b.checks[kk]||{r,d:today,sid:c.sid};}else b.screens[id]=b.screens[id]||{r,d:today};};
+  const rDone=(V,c)=>!!(c.k?V.checks[L.ckey(c.scr,c.k)]:V.screens[c.scr]),rHas=rDone;   // rHas(b, c): 이 기기 기록 b에 이미 있나
+  // 고르기 · 문장 찾기 · 시험처럼: 고른 순간 첫 답을 남긴다(이미 답했으면 — 다른 탭 · 기기 — 그 답한 모습으로). 화면에 떠 있던 문항의 답은 회차와 따로 늘 저장한다(README B §9 4).
+  async function rPick(c,i,g){if(g!==lgen)return null;const x=RSCR[c.scr];
+    if(rDone(viewL(),c))return {to:'screen',c,rev:true};
+    const m=rMem(c);m.pick=i;
+    let wr=false;   // B2b: 이 탭이 첫 답을 적었나(잠금 안 이 기기 기록 b로) — 적었으면 이 앉은 자리의 결과 로그 줄에 넣는다
+    //  B2b-1r(Codex 11/28): 앉은 자리 열쇠는 답과 같은 저장 한 번에(rsMark — writeL이 sit 칸에) · 저장하지 못하면 둘 다 없음(rsUnmark)
+    if(!await saveL(b=>{wr=!rHas(b,c);rPutTo(b,c,i===x.answer-1?'ok':'fail');if(wr)rsMark(c);})){if(wr)rsUnmark(c);delete m.pick;return {to:'screen',c,hold:true};}
+    return {to:'screen',c,rev:true};}
+  // 순서 놓기 '확인': 맞으면 혼자 맞음(오답 · 도움 없음) · 도움 받아 맞음 / 틀리면 오답 수 w를 **먼저 저장하고** 맞은 칸만 남긴 채 도움 1 → 도움 2 → 셋째에 정답 봄(사양 v1.4 §3-6 · 대응표 v2 §2-1).
+  //  오답 수 · 도움은 잠금 안에서 다시 읽은 합친 기록(Vf)에서 센다 — 다른 탭 · 기기가 본 도움도 '도움 받아 맞음'이 된다.
+  async function rCheck(c,g){if(g!==lgen)return null;const x=RSCR[c.scr],m=rMem(c),slots=(m.slots||[]).slice();
+    if(rDone(viewL(),c))return {to:'screen',c,rev:true};
+    if(slots.length!==x.tiles.length||!slots.every(Boolean))return null;
+    const ok=slots.every((kk,i)=>kk===x.answer[i]),key=L.tkey(c.scr,c.k);let w=0,wr=false;
+    const saved=await saveL((b,Vf)=>{const T=Vf.tries[key]||{w:0,h:0};
+      if(ok){wr=!rHas(b,c);rPutTo(b,c,T.w===0&&T.h===0?'solo':'help');if(wr)rsMark(c);return;}
+      w=T.w+1;const s=b.tries[key];b.tries[key]={w:Math.max(w,s?s.w:0),h:Math.max(Math.min(w,2),s?s.h:0),d:s&&s.d<today?s.d:today};
+      if(w>=3){wr=!rHas(b,c);rPutTo(b,c,'shown');if(wr)rsMark(c);}});   // B2b-1r: 열쇠도 같은 저장에
+    if(!saved){if(wr)rsUnmark(c);return {to:'screen',c,hold:true};}
+    //  B2b-2a r2(Codex STEP393 확인): 이 시도의 오답 수 = 잠금 안에서 부여받은 w(Vf + 1). 저장 뒤 viewL()을 다시 읽으면 그 사이 도착한 다른 기기 · 탭의 다음 오답 수를
+    //   이 시도의 칸에 붙이게 된다(경우 1 · 2). 탭 화면(rmem)도 같은 수 — 합친 수가 그 뒤 더 올랐으면 다음 그림에서 비움 또는 더 뒤 시도의 기록(rLk)으로.
+    if(!ok){m.w=w;m.lock=slots.map((kk,i)=>kk===x.answer[i]);m.slots=slots.map((kk,i)=>kk===x.answer[i]?kk:null);}
+    //  B2b-2a: 틀린 순간에만 맞은 칸을 이 기기에 적음(오답 수를 저장한 뒤 · 그 시도의 오답 수와 함께 · L 잠금 안) · 맞히거나 정답을 보면 그 칸을 뺌
+    if(!ok&&!rDone(viewL(),c))await rLkPut(c,{w,l:m.lock.map(b=>b?1:0),at:Date.now()});else await rLkPut(c,null);
+    return {to:'screen',c,rev:true};}
+  // 읽기: '다 읽었어요' = 읽음을 남기고 '다음'
+  async function rReadNext(c,g){if(g!==lgen)return null;
+    let wr=false;
+    if(!rDone(viewL(),c)&&!await saveL(b=>{wr=!rHas(b,c);rPutTo(b,c,'read');if(wr)rsMark(c);})){if(wr)rsUnmark(c);return {to:'screen',c,hold:true};}   // B2b-1r: 열쇠도 같은 저장에
+    return rNext(c);}
+  // ── 배선(README B §10 · 시험 구동부 App) ── 결과 r = {to:'screen',c} · {to:'gram',sid} · {to:'end',reason} · {to:'wait'} · {to:'again'}(planL로 다시) · {to:'blocked'}(저장 못 함)
+  // '다음'(App.next · §10 4): 날짜를 다시 읽고 → 살아 있는 회차인가 → 화면의 자리 = 합친 기록의 열린 자리인가(다르면 그 자리로) → 답한 날로 닫는다.
+  async function rNext(c){
+    if(!rollDay())return {to:'blocked'};
+    flushTime();   // B2-1: 이 화면에서 쓴 시간을 먼저 넣고(lpend로 바로 판정에 들어감) 닫는다 — 300초는 closeL이 답한 날의 시간으로
+    const V=viewL();if(!liveS(V,c.sid))return {to:'again'};
+    const o=V.opens[c.sid]||c;if(!sameOpen(o,c))return lAdopt(c.sid,o);
+    const ad=L.answered(V,o);if(!ad)return {to:'screen',c};
+    const live=ad===today,r=await lCloseAt(c.sid,o,ad,live);
+    return r.to==='blocked'||live?r:{to:'again'};}
+  // 들어올 때(App.start · §10 1): planL을 되풀이 — 지난 날 답한 열린 화면은 닫고, 새 회차는 saveL 안 beginS(시험 전용이면 그 시험까지 한 번에 · 이미 있으면 쓰지 않음)로 시작.
+  //  되풀이에는 한도(LMAX) — 넘으면 '다음 영어 준비 중'.
+  async function lStart(more){
+    for(let n=0;n<LMAX;n++){
+      const V=viewL(),p=planL(V,recsL(),lSts(),today,{more,gopen:lGopen()});
+      if(p.type==='close'){const r=await lCloseAt(p.sid,p.open,p.day,false);if(r.to==='blocked')return r;continue;}
+      if(p.type==='end')return {to:'end',reason:'unit'};
+      if(p.type==='wait')return {to:'wait'};
+      if(p.type==='new'&&!await saveL((r,Vf)=>beginS(r,p.sid,today,p.g&&p.g.xkey,Vf)))return {to:'blocked'};
+      if(p.kind==='G'){
+        // B2b-1r(Codex 11/28): '하나 더'(more)로 이을 문법 회차가 첫 화면부터 멈춤(300초 · 시험을 마침 등 — 닫기 저장이 한 번 실패해 남은 회차)이면 gEnd처럼 닫고 다음 것을 고른다
+        //  (완료 화면을 한 번 더 거치지 않음 — lMore도 같은 길을 따라 버튼을 보인다).
+        if(more&&p.type==='resume'){const q=gPick(V,p.sid,true);if(!q||q.type==='stop'){const lv=gLive(V,p.sid,lSts(),today);
+          if(!await saveL(r=>{r.sessions[p.sid]={...(r.sessions[p.sid]||{open:today}),done:true};delete r.opens[p.sid];if(lv)r.ends[today]=1;}))return {to:'blocked'};continue;}}
+        return {to:'gram',sid:p.sid};}   // 문법 회차의 종류 · 시험은 그 화면에서 늘 합친 기록으로 다시 읽는다(gPlan — §10 1 · 2)
+      if(p.type==='resume'&&p.open)return {to:'screen',c:{sid:p.sid,...p.open}};
+      const r=await lOpenPos(p.sid,0,true);if(r.to==='again'){more=false;continue;}return r;}
+    return {to:'wait'};}
+  // 이 기기에 오늘 열어 둔 문법 화면(판 전환 — 대응표 v2 §2-4): resumableK · ownOpen2 · X.ownOpen
+  function lGopen(){try{const c2=cur&&cur.track===2?cur:null;
+    return !!(resumableK(st,st2,E4X.H.st,E5X.H.st,today)||(!st.done.includes(today)&&(ownOpen2(st2,c2,today)||XB.some(X=>X.ownOpen(X.H.st,cur&&cur.track===X.TR?cur:null,today)))));}catch(_){return false;}}
+  // 대화·본문 pos번째 화면(App.openPos · §10 3): 그 자리 이상이 이미 열려 있으면 그 화면 · 아니면 saveL 안 openL → 저장 뒤 합친 기록의 열린 자리를 띄운다.
+  async function lOpenPos(sid,pos,live){
+    const V=viewL();if(!liveS(V,sid))return {to:'again'};
+    const o0=V.opens[sid];if(o0&&o0.pos>=pos)return lAdopt(sid,o0);
+    const p=planRL(V,sid,pos,today);
+    if(!p){const lv=live&&rLive(V,sid,today),e=await lEnd(sid,lv);return e.to==='blocked'||lv?e:{to:'again'};}
+    if(!await saveL((r,Vf)=>openL(r,Vf,sid,pos,today)))return {to:'blocked'};
+    const V2=viewL(),o=V2.opens[sid];
+    if(!o||!liveS(V2,sid))return {to:'again'};
+    if(o.pos!==pos)return lAdopt(sid,o);
+    return {to:'screen',c:{sid,pos:o.pos,scr:o.scr,k:o.k,d:o.d}};}
+  // 합친 기록의 열린 자리 o를 띄운다(App.adopt). 이미 답한 화면이면(다른 기기 · 탭) 답한 날로 닫고 다음으로 — '다음'을 누른 것과 같은 길.
+  async function lAdopt(sid,o){const V=viewL(),ad=L.answered(V,o),c={sid,pos:o.pos,scr:o.scr,k:o.k,d:o.d};
+    if(!ad)return {to:'screen',c};
+    const live=ad===today,r=await lCloseAt(sid,o,ad,live);
+    return r.to==='blocked'||live?r:{to:'again'};}
+  // 닫기 한 곳(App.closeAt): closeL — 회차 끝이면 회차를 마치고(하루 끝 표시는 live일 때만), 아니면 같은 회차 다음 자리.
+  async function lCloseAt(sid,o,ad,live){const c=closeL(viewL(),sid,o,ad,today);
+    if(c.end)return lEnd(sid,live);
+    return lOpenPos(sid,o.pos+1,live);}
+  async function lEnd(sid,live){
+    if(!await saveL(r=>{r.sessions[sid]={...(r.sessions[sid]||{open:today}),done:true};delete r.opens[sid];if(live)r.ends[today]=1;}))return {to:'blocked'};
+    return {to:live?'end':'again',reason:'unit'};}
+  // 문법 회차(§10 1 · 2 · 5): 조건 g는 늘 합친 기록에서 다시(mkG(…, examOnlyOf(V, sid))) — 종류 · 시험을 화면 쪽에 따로 두지 않는다. 이어 풀 열린 화면은 resumeG.
+  //  first(회차에 들어올 때): v215 start의 '이 기기가 첫 제출을 낸 채 나간 재확인 화면'(ownOpen2 · X.ownOpen)도 — 마친 날 조건은 g.extra(추가 회차면 마친 날에도).
+  function gPlan(first){const V=viewL(),sid=lcur.sid,sts=lSts(),g=mkG(V,recsL(),sts,today,sid,examOnlyOf(V,sid));
+    const dayOk=g.extra||!st.done.includes(today),c2=cur&&cur.track===2?cur:null;
+    const res=resumeG(sts,today,g)||(first&&!g.examOnly&&dayOk?ownOpen2(st2,c2,today,g)||XB.map(X=>X.ownOpen(X.H.st,cur&&cur.track===X.TR?cur:null,today,g)).find(Boolean)||null:null);
+    return res?{st1:st,st2,st4:E4X.H.st,st5:E5X.H.st,p:res}:advanceK(st,st2,E4X.H.st,E5X.H.st,today,g);}
+  function gApply(a){if(a.st1!==st){st=a.st1;stamp();}if(a.st2!==st2){st2=a.st2;stamp2();}if(a.st4!==E4X.H.st){E4X.H.st=a.st4;E4X.stamp();}if(a.st5!==E5X.H.st){E5X.H.st=a.st5;E5X.stamp();}}
+  function gBegin(sid){lcur={kind:'G',sid};let a;try{a=gPlan(true);}catch(e){console.error('[eL-gram]',e);return lGo({to:'blocked'});}
+    gApply(a);if(!save())return saveBlocked(()=>gBegin(sid));
+    if(a.p.type==='stop')return gEnd(a.p.reason);
+    render(a.p);}
+  // 문법 회차 끝(App.gEnd): 오늘 그 회차에서 한 것이 있으면(gLive) 하루 끝 표시와 함께 닫고 하루 끝 화면, 없으면 표시 없이 닫고 다시 배정.
+  function gEnd(reason){const sid=lcur&&lcur.kind==='G'?lcur.sid:null;if(!sid)return endDay(reason);
+    return rRun(async()=>{const V=viewL(),lv=gLive(V,sid,lSts(),today);
+      if(!await saveL(r=>{r.sessions[sid]={...(r.sessions[sid]||{open:today}),done:true};delete r.opens[sid];if(lv)r.ends[today]=1;}))return {to:'blocked'};
+      lcur=null;return lv?{to:'end',reason:reason==='wait'?'unit':reason}:{to:'again'};});}
+  // 문법 다음 문항 전(§10 5): 살아 있는 회차가 아니면 아무것도 쓰지 않고 다시 배정
+  function gLiveNow(){try{return liveS(viewL(),lcur.sid);}catch(_){return false;}}
+  // 결과를 화면으로. 하나씩 차례로(앞 일이 끝난 뒤 — 같은 탭 안에서 L 쓰기가 겹치지 않게).
+  function rRun(fn){lbusy=true;const p=lq.then(fn).then(r=>{lbusy=false;if(r)lGo(r);},e=>{lbusy=false;console.error('[eL-run]',e);lGo({to:'blocked'});});lq=p;return p;}
+  function lGo(r){
+    if(r.to==='screen'){lcur={kind:'R',sid:r.c.sid,pos:r.c.pos,scr:r.c.scr,k:r.c.k||0,d:r.c.d};rShow(lcur);if(r.rev)rReveal();if(r.hold)holdHere();return;}
+    if(r.to==='gram')return gBegin(r.sid);
+    if(r.to==='again')return rRun(()=>lStart(false));
+    if(r.to==='end')return endDay(r.reason||'unit');   // B2-1: lcur는 endDay가 남은 시간을 넣은 뒤 비운다(대화·본문 시간이 문법 묶음으로 가지 않게)
+    if(r.to==='wait')return endDay('wait');
+    return saveBlocked(()=>rRun(()=>lStart(false)));}
+  // ── v216 B2b-1: 하루 끝 화면 · 하나 더 · 오늘 한 것 다시 하기 · 결과 로그 e3 · e6 ──
+  //  완료 화면(사양 v1.5 §3-1 · §8 · 시안 v1.1 endView): 문구(endMsg — v215 endDay 그대로) · 큰 '홈으로' 하나(아래 줄의 작은 '홈으로'는 뺌) ·
+  //   '하나 더 하기'(열 것이 있을 때만 · 하던 추가 회차가 있으면 '하던 것 이어 하기') + 아래 줄 이름 · '오늘 한 것 다시 하기'(오늘 답한 대화·본문 화면이나 이 기기에서 마친 문법 문항이 있을 때만).
+  let lEndLines=null,lEndDay='',rp=null;
+  function endFacts(){const e4o=e4Open(st,st2),xDone=XB.map(X=>active(X.H.st,today)&&X.fin(X.H.st)),e2Done=active(st2,today)&&e2Fin(st2),allDone=e2Done&&e1Fin(st)&&(!e4o||XB.every(X=>X.fin(X.H.st)));
+    return {e4o,xDone,e2Done,allDone};}
+  // 하루 끝 문구(v215 endDay의 msg · lines 그대로 옮김 — 원고 E2 §10 · E4E5 §6 문구)
+  function endMsg(reason,F){const {e4o,xDone,e2Done,allDone}=F;
+    const msg=e2Done?'둘째 묶음을 모두 마쳤어요.'+(allDone?' 다음 묶음을 준비하고 있어요.':''):reason==='end'?'첫 묶음을 모두 마쳤어요. 다음 묶음을 준비하고 있어요.':reason==='wait'?'다음 영어를 준비하고 있어요.':'오늘 영어는 여기까지예요.';
+    // E4·E5를 모두 마친 날 = '오늘 영어는 여기까지예요.' + 줄 바꿈 + 묶음 완료 문장(원고 v1.2 — E5 뒤 '다음 묶음' 문장 없음, JH 11/24)
+    const xi=xDone.lastIndexOf(true);return xi>=0?[DAY_END,XB[xi].done]:e4o&&reason==='end'?[DAY_END,E5X.done]:[msg];}
+  function endShow(lines){rgLeave();lEndLines=lines;lEndDay=today;rp=null;lcur=null;const g=++lgen;   // B2b-1r: lEndDay = 이 완료 화면의 학습일(날이 바뀐 뒤 누르면 카드를 누른 것과 같게)
+    const f=frame('오늘 영어 끝',''),hb=page().querySelector('#e1-page .e1-home');if(hb)hb.remove();
+    f.add('<p class="e1-done">'+lines.map(esc).join('<br>')+'</p>');
+    const m=lMore(),ids=rpIds(today);let h='';
+    if(m)h+=`<button type="button" class="e3-more" data-act="more"><b>${esc(m.label)}</b>${m.sub?`<small>${esc(m.sub)}</small>`:''}</button>`;
+    if(ids.length)h+='<button type="button" class="e3-more plain" data-act="replay"><b>오늘 한 것 다시 하기</b></button>';
+    if(h){const d=f.add('<div class="e3-end">'+h+'</div>');
+      d.onclick=ev=>{const b=ev.target.closest('button[data-act]');if(!b||g!==lgen||busy||live)return;
+        // B2b-1r2(Codex 11/28 2차): 날이 바뀐 완료 화면이면 두 버튼 모두 카드를 누른 것과 같다(start(false)) — 어제의 '하나 더'가 오늘 기본을 건너뛰거나 '오늘 영어 끝'을 열지 않게. 그래도 이 화면이면 홈
+        if(PA_PROGRESS.day()!==lEndDay){d.querySelectorAll('button').forEach(x=>{x.disabled=true;});return Promise.resolve(start(false)).then(()=>{if(g===lgen&&d.isConnected)exit();});}
+        if(b.dataset.act==='more'){d.querySelectorAll('button').forEach(x=>{x.disabled=true;});
+          // B2b-1r(Cowork 자체 점검): 시작하지 못하면(저장 실패) 버튼이 꺼진 채 남지 않게 — 완료 화면이 그대로면 다시 켜고 멈춤 안내
+          return Promise.resolve(start(true)).then(()=>{if(g===lgen&&d.isConnected){d.querySelectorAll('button').forEach(x=>{x.disabled=false;});holdHere();}});}
+        if(b.dataset.act==='replay'){
+          // B2b-1r(Codex 11/28): 목록은 누른 때의 학습일로 다시 센다(날이 바뀌었으면 위에서 카드처럼) · 같은 날 목록이 비면 완료 화면을 다시 그린다
+          const now=rpIds(lEndDay);return now.length?rpStart(now):endShow(lEndLines);}};}   // 같은 날(위에서 날 바뀜을 걸렀음)
+    f.main('홈으로',true,()=>exit());}
+  //  '하나 더 하기' 아래 줄(사양 §8): 대화·본문 = 다음 화면 제목 · 과 · 시험처럼 = '시험처럼 풀기' · 문법 = '문장 만들기'(첫 화면이 문법 시험처럼이면 '시험처럼 풀기')
+  const rSub=id=>{const x=RSCR[id];return x.exam?'시험처럼 풀기':x.title+' · '+(x.unit==='E3'?C3:C6).name.split(' ')[0];};
+  //  문법 회차의 첫 화면(gPlan과 같은 고름 — 순수)
+  function gPick(V,sid,first){const sts=lSts(),g=mkG(V,recsL(),sts,today,sid,examOnlyOf(V,sid)),dayOk=g.extra||!st.done.includes(today),c2=cur&&cur.track===2?cur:null;
+    return resumeG(sts,today,g)||(first&&!g.examOnly&&dayOk?ownOpen2(st2,c2,today,g)||XB.map(X=>X.ownOpen(X.H.st,cur&&cur.track===X.TR?cur:null,today,g)).find(Boolean)||null:null)||advanceK(st,st2,E4X.H.st,E5X.H.st,today,g).p;}
+  //  '하나 더'가 열 것(순수 — lStart(true)를 기록 사본 위에서 그대로 따라감 · 저장하지 않음). 없으면 null(버튼을 보이지 않음).
+  function lMore(){try{
+    const recs=recsL(),own=L.clone(recs[0]),rest=recs.slice(1),sts=lSts(),gopen=lGopen();let more=true;
+    for(let n=0;n<LMAX;n++){
+      const rr=[own,...rest],V=L.view(rr),p=planL(V,rr,sts,today,{more,gopen});
+      if(p.type==='close'){const c=closeL(V,p.sid,p.open,p.day,today);own.sessions[p.sid]=own.sessions[p.sid]||{open:V.sessions[p.sid].open,done:false};
+        if(c.end){own.sessions[p.sid]={...own.sessions[p.sid],done:true};delete own.opens[p.sid];}else own.opens[p.sid]={pos:c.pos,scr:c.next.scr,k:c.next.k,d:today};continue;}
+      if(p.type!=='new'&&p.type!=='resume')return null;
+      const label=p.type==='resume'?'하던 것 이어 하기':'하나 더 하기';
+      if(p.type==='new')beginS(own,p.sid,today,p.g&&p.g.xkey,V);
+      const V2=L.view([own,...rest]);
+      if(p.kind==='G'){const q=gPick(V2,p.sid,true);
+        if(!q||q.type==='stop'){if(p.type!=='resume')return null;own.sessions[p.sid]={...(own.sessions[p.sid]||{open:today}),done:true};delete own.opens[p.sid];continue;}   // B2b-1r: 멈춘 문법 회차는 lStart(true)처럼 닫고 다음 것
+        return {label,sub:stepKey(q)?'시험처럼 풀기':'문장 만들기'};}
+      const o=V2.opens[p.sid],q=o?{scr:o.scr}:planRL(V2,p.sid,0,today);
+      if(!q){own.sessions[p.sid]={...(own.sessions[p.sid]||{open:today}),done:true};more=false;continue;}
+      return {label,sub:rSub(q.scr)};}
+    return null;}catch(e){console.warn('[eL-more]',e&&e.message);return null;}}
+  //  '오늘 한 것 다시 하기'(사양 v1.7 §3-4 · JH 11/27): 그날(d — 버튼을 누른 때의 학습일) 실제로 답한 대화·본문 화면(첫 답 a 또는 다른 날 다시 k · 읽기 화면은 뺌 — 어느 기기에서 답했든 화면 자료가 있으므로 엶).
+  //   (B2b-1r · Codex 11/28) 합친 기록(첫 답 = 가장 이른 날)이 아니라 **기기 기록마다** 본다 — 다른 기기의 지난 답을 받아도 오늘 이 기기에서 푼 화면이 빠지지 않게.
+  //   정답 · 해설을 화면에서만 본다 — 끝까지 풀거나 중간에 나가도 기록 · 로그 · 보내기 0건(L · 묶음 · 저장소에 쓰지 않음 · 큰 버튼도 gate를 거치지 않음).
+  function rpIds(d){try{const recs=recsL(),out=[];
+    const hit=(r,id)=>{const a=r.screens[id];return (!!a&&a.d===d)||[1,2].some(k=>{const c=r.checks[L.ckey(id,k)];return !!c&&c.d===d;});};
+    for(const id of L.ORDER){if(rKind(id)==='read')continue;if(recs.some(r=>hit(r,id)))out.push(id);}
+    return out.concat(rgIds(d));}catch(_){return rgIds(d);}}   // STEP403: 뒤에 이 기기에서 마친 문법 문항({g:[묶음, 문항]} — g_replay.js)
+  function rpStart(ids){rp={ids:ids.slice(),i:0,st:null};rpShow();}
+  function rpMain(label,on,fn){const b=page().querySelector('#e1-page .e1-main');b.textContent=label;b.disabled=!on;b.onclick=on&&fn?()=>{if(!b.disabled)fn();}:null;}
+  function rpShow(){if(!rp)return;if(typeof rp.ids[rp.i]!=='string')return rgShow(rp.ids[rp.i]);   // STEP403: 문법 문항은 v215 문법 화면으로(g_replay.js)
+    rgLeave();const g=++lgen;lcur=null;const id=rp.ids[rp.i],x=RSCR[id],k=rKind(id);
+    if(!rp.st)rp.st=k==='order'?{slots:Array(x.tiles.length).fill(null),lock:Array(x.tiles.length).fill(false),wrong:0}:{};
+    const s=rp.st,v=rView(id,s),f=frame(v.title,'다시 '+(rp.i+1)+'/'+rp.ids.length);f.add(v.body);const body=f.body;
+    if(k==='order'&&!s.done){rpMain('확인',v.on,()=>{if(g===lgen)rpCheck(x);});
+      body.onclick=ev=>{const b=ev.target.closest('button');if(!b||b.disabled||g!==lgen)return;
+        if(b.dataset.tile){const i=s.slots.indexOf(null);if(i<0)return;s.slots[i]=b.dataset.tile;return rpShow();}
+        if(b.dataset.slot!=null){const i=+b.dataset.slot;if(s.lock[i])return;s.slots[i]=null;return rpShow();}};}
+    else if(k!=='order'&&!s.ans){rpMain('다음',false,null);
+      body.onclick=ev=>{const b=ev.target.closest('button[data-opt]');if(!b||b.disabled||g!==lgen)return;const i=+b.dataset.opt;s.ans=true;s.pick=i;s.res=i===x.answer-1?'ok':'fail';rpShow();rReveal();};}
+    else rpMain('다음',true,()=>{if(g!==lgen)return;rp.i++;rp.st=null;if(rp.i<rp.ids.length)return rpShow();endShow(lEndLines||[DAY_END]);});}
+  //  놓기 '확인'(연습): 맞으면 끝 · 틀리면 맞은 칸만 남기고 도움 1 → 2 → 셋째에 순서 보여 줌(기록 화면과 같은 모양 · 기록 없음)
+  function rpCheck(x){const s=rp.st,ok=s.slots.every((kk,i)=>kk===x.answer[i]);
+    if(ok)s.done='ok';else{s.wrong++;if(s.wrong>=3){s.done='shown';s.slots=x.answer.slice();}else{s.lock=s.slots.map((kk,i)=>kk===x.answer[i]);s.slots=s.slots.map((kk,i)=>kk===x.answer[i]?kk:null);s.hint=x.hints[Math.min(s.wrong,2)-1];}}
+    rpShow();rReveal();}
+  //  결과 로그 e3 · e6(대응표 v2.3 §2-3 · E1 · E2와 같은 '앉은 자리마다 한 줄' — 묶음(E3 · E6)마다 한 줄):
+  //   (B2b-1r · Codex 11/28) 앉은 자리는 **탭마다** 하나(rsMe). 이 탭이 첫 답을 적은 화면의 열쇠는 **그 답과 같은 저장 한 번에** L 저장소의 sit 칸에 들어간다(rsMark → writeL · 보내지 않음).
+  //   (B2b-1r2 · Codex 11/28 2차) **줄 쓰기 · 거두기는 모두 L 잠금 안**(writeL — 닫는 자리는 rsLeft에 두었다가 다음 쓰기의 rsFlush가 씀) — 두 탭의 로그 읽기 · 쓰기가 겹쳐 한 줄이 덮이지 않게.
+  //    살아 있는지는 **탭 잠금** pa-eng-final-tab:<탭 ID>로 본다: 탭은 영어를 시작할 때(start) 잠금을 받은 뒤에야 자리를 만들고 탭이 닫힐 때까지 쥔다. 거두기(rsRecover)는 L 잠금 안에서
+  //    그 순간의 잠금 목록을 읽는다 — 그 사이에는 어느 탭도 새 자리를 쓸 수 없으므로, 저장소에 있는 열린 자리의 주인이 살아 있으면 반드시 목록에 있다. 닫힌 자리(why 있음)는 주인이 살아 있어도 거둔다.
+  //    잠금을 못 쓰는 브라우저는 이 탭 것이 아닌 열린 자리를 거둔다(한계) — 거둬진 이 탭의 자리는 다음 쓰기에서 같은 ID로 다시 적고, 줄은 화면마다 한 번이라 뒤에 푼 화면만 이어 쓴 줄(-2)이 된다(두 줄로 나뉘어도 빠짐 없음).
+  //   (B2b-1r4 · Codex 11/28 4차) **자리 기록은 줄을 쓴 저장에서 지우지 않는다** — 다음 시작(rsRecover)이 그 자리의 화면이 모두 로그 줄에 있는지 보고, 쓸 것이 없을 때만 지운다.
+  //    잠금 없는 두 탭이 같은 때 나가 다른 탭이 먼저 읽어 둔 목록으로 줄을 덮거나, 판 전환 전에 열려 있던 v215 탭의 정리가 줄을 덮어도, 자리 기록이 남아 다음 시작 때 빠진 화면만 원래 줄 ID로 다시 쓴다.
+  //   이 기기 기록에 첫 답이 없으면(다른 기기가 먼저) 그 화면은 뺀다(E2 미확인 규칙과 같은 뜻). 다른 날 다시는 '#번호'. 로그는 진도를 막지 않는다(실패하면 닫힌 이유와 함께 저장소에 남겨 다음 시작 때 · 같은 ID는 한 번만).
+  //   (B2b-1r5 · Codex 11/28 5차 — 열려 있던 v215 탭과의 판 전환) **줄 장부(ln)**: 자리 기록이 그 자리에서 나간 줄마다 {줄 ID · 묶음 · 닫힌 이유 · 전송 시각 · 시간 · 담은 화면과 결과}를 갖는다.
+  //    ① 줄은 **장부에 먼저 저장한 뒤** 로그 키에 쓴다(rsBefore → L 저장 → rsAfter) — 로그에 있는(보냈을 수 있는) 줄은 언제나 장부에 같은 내용으로 있다.
+  //    ② 한 번 정한 줄은 바뀌지 않는다: 로그에서 사라지면 **같은 줄 ID · 같은 화면 · 같은 전송 시각**으로 다시 쓴다(서버는 같은 사건 ID를 한 번만 받음). 그 뒤에 푼 화면은 장부에 없는 **새 번호의 줄**로.
+  //    ③ 자리 기록은 줄이 모두 **수신 확인**(sent_logs에 그 전송 시각)되고 그 자리의 학습일이 지난 뒤에만 지운다(rsRecover) — 그날은 같은 자리에 화면이 더해질 수 있으므로 장부를 남긴다.
+  //    ④ 사건 ID에 그 줄이 담은 화면 묶음의 꼬리표(rsTag)를 붙인다 — 장부를 잃은 드문 경우에도 같은 사건 ID로 다른 화면 묶음을 보내는 일이 없다(겹쳐 받을 수는 있어도 빠지지 않음).
+  //    ⑤ 앱을 열 때 · 다시 보일 때(sendL)에도 장부의 미확인 줄이 로그에 있는지 보고 없으면 다시 쓴다(rsHeal) — 영어를 다시 시작하지 않아도.
+  //   (B2b-1r6 · Codex 11/29 X7) **수신 확인은 사건 단위**: 앱 보내기 · 미전송 세기 · 서버는 전송 시각으로 줄을 가린다. 사건 ID 없는 줄(일반 재도전 — 시각을 new Date()로 정해 겹침을 피하지 않음) ·
+  //    다른 탭 · 다른 기기 · 다른 묶음(E2 등)의 줄과 시각이 같으면 한 줄만 가고 그 시각이 '보냄'이 된다(서버도 사건 ID 없는 줄과 시각이 같으면 뒤에 온 줄을 거르고 status ok). 그래서
+  //    ⑥ 서버가 이 줄의 사건을 받았다는 표시를 **사건 ID로** 따로 적는다(GOTK — index.html 보내기가 답을 받은 뒤 rsGot · '시각 중복으로 거름'은 수신이 아님). 자리 기록은 줄의 사건이 모두 받아졌을 때만 지운다.
+  //    ⑦ 받지 않은 줄의 시각이 '보냄' 목록에 있거나 · 서버가 시각 중복으로 걸렀거나 · 다른 줄(어느 키든)과 같으면 새 시각으로(장부 먼저) — 보내기는 그런 줄을 그 회에 보내지 않는다(rsHold — 그 시각은 다른 줄 몫).
+  //    ⑧ 로그에 다시 쓰거나 고치는 줄은 언제나 **장부 내용 그대로**(v215 탭이 상세를 지운 줄도 답 내용을 되살림). 받은 줄은 손대지 않는다.
+  //    ⑨ 미전송 세기에 장부의 그런 줄을 더한다(rsNeed) — '미전송 0'인데 줄이 남는 일이 없게(다시 시도 예약도 이것으로).
+  const LOG3='quiz_logs_eng_fin_e3',LOG6='quiz_logs_eng_fin_e6',TABLK='pa-eng-final-tab:';
+  const lksL=()=>typeof navigator!=='undefined'&&navigator.locks&&typeof navigator.locks.request==='function'?navigator.locks:null;
+  let rsTab='',rsTabP=null;const rsTabId=()=>rsTab||(rsTab=rndL()+rndL());
+  //  탭 잠금(탭이 닫힐 때까지 쥠 · 한 번만). 받을 때까지 기다린다(이름이 이 탭만의 것이라 곧 받음 · 3초 넘으면 그냥 감 — 그때 이 탭의 자리는 잠금 없는 브라우저와 같음).
+  function rsTabLock(){if(rsTabP)return rsTabP;const lk=lksL();if(!lk||prevL())return rsTabP=Promise.resolve(false);
+    rsTabP=new Promise(res=>{let fin=false;const done=v=>{if(!fin){fin=true;res(v);}};
+      try{Promise.resolve(lk.request(TABLK+rsTabId(),()=>{done(true);return new Promise(()=>{});})).catch(()=>done(false));}catch(_){done(false);}
+      setTimeout(()=>done(false),3000);});
+    return rsTabP;}
+  const rsNew=()=>({id:'e3e6-'+new Date().toISOString().replace(/[^0-9TZ]/g,'')+'-'+rndL(),date:today,keys:[],sec:{E3:0,E6:0},ln:[]});
+  //  지금 자리(없으면 연다 · 날이 바뀐 자리는 닫는 자리로 — 줄은 다음 쓰기에서). 자리 ID에 무작위 꼬리 — 두 탭이 같은 때 열어도 다르게.
+  function rsCur(){if(prevL())return null;if(rsMe&&rsMe.date!==today){rsLeft.push({...rsMe,why:'dayroll'});rsMe=null;}if(!rsMe)rsMe=rsNew();return rsMe;}
+  //  rsMark는 saveL의 쓰기 안에서만 부른다(같은 저장에 들어가게) · 저장하지 못하면 rsUnmark
+  function rsMark(c){const o=rsCur();if(o&&!o.keys.some(z=>z.s===c.scr&&z.k===(c.k||0)))o.keys.push({s:c.scr,k:c.k||0});}
+  function rsUnmark(c){if(rsMe)rsMe.keys=rsMe.keys.filter(z=>!(z.s===c.scr&&z.k===(c.k||0)));}
+  //  대화·본문 화면 시간(duration) — flushTime이 시간 저장(lTime) 앞에 부른다(그 저장에 함께 들어감)
+  function rsSec(scr,sec){const u=RSCR[scr]&&RSCR[scr].unit,o=u?rsCur():null;if(o)o.sec[u]=(o.sec[u]||0)+sec;}
+  //  writeL이 부름(L 잠금 안 — B2b-1r5 순서): ① rsBefore — 닫는 자리 · 거두는 자리의 새 줄을 **줄 장부에 먼저** 적음(로그는 아직) ② rsMerge — 저장소 sit 칸 = 저장된 것 − 지울 자리 + 이 탭의 자리(장부와 함께)
+  //   ③ L 저장 ④ rsDone ⑤ rsAfter — 저장된 장부의 줄을 로그 키에. 저장하지 못하면 로그에도 쓰지 않는다(다음 쓰기에서 다시).
+  let rsRec=null;   // rsRecover가 거두는 자리(그 쓰기 한 번 동안만)
+  const rsAck=()=>{try{const a=JSON.parse(PA_STORAGE.getItem('sent_logs')||'[]');return new Set(Array.isArray(a)?a:[]);}catch(_){return new Set();}};   // '보냄' 전송 시각(index.html 보내기가 확인 뒤에 적음 — 같은 시각의 다른 줄이 받아져도 들어간다: 이 줄의 수신 근거가 아님 · B2b-1r6)
+  //  (B2b-1r6) 사건 단위 수신 표시 {사건 ID: 받은 때(ms)} — index.html 보내기만 더함(rsGot) · 60일 지난 것은 뺌 · 이 기기에만(보내지 않음). 잃어도 다시 보내면 서버가 같은 사건 ID를 한 번만 받고 다시 적힌다.
+  const GOTK='pa_english_2026_final_rs_got_v1',rsBurn=new Set();   // rsBurn = 이 탭에서 서버가 시각 중복으로 거른 전송 시각(보냄 목록에도 들어감 — 그 시각으로는 다시 보내지 않음)
+  const rsGotMap=()=>{try{const o=JSON.parse(PA_STORAGE.getItem(GOTK)||'{}');return o&&typeof o==='object'&&!Array.isArray(o)?o:{};}catch(_){return {};}};
+  const rsIs=x=>!!x&&/^eng_fin_e[36]$/.test(String(x.lesson||''))&&x.session_type==='english_final'&&typeof x.event_id==='string';
+  const rsEvOf=(id,ks)=>(typeof PA_CURRICULUM!=='undefined'?PA_CURRICULUM:'pa')+':english:'+id+'.'+rsTag(ks)+':complete';   // 사건 ID(B2b-1r5 꼬리표) — 로그 줄(rsLine)과 장부(rsEvJ)가 같은 식
+  const rsEvJ=j=>rsEvOf(j.i,j.it.map(z=>z[0]));
+  //  index.html 보내기가 부름(답 status ok를 받은 뒤 · 보냄 목록에 적기 전): e3 · e6 줄이면 사건 단위로 적는다. 서버가 '같은 시각의 사건 ID 없는 줄이 있어 거름'(dedup · duplicate_timestamp)이라고 하면
+  //   이 사건의 수신이 아니다 → 적지 않고 그 시각을 태운 뒤 잠금 안에서 새 시각으로(rsSoon). 그 밖의 ok(새 줄 · 같은 사건 ID · 시각 충돌 보존 · degraded)는 수신.
+  function rsGot(x,body){if(prevL()||!rsIs(x))return;
+    try{if(body&&body.dedup&&body.reason==='duplicate_timestamp'){rsBurn.add(String(x.timestamp));rsSoon();return;}
+      const o=rsGotMap(),now=Date.now();o[x.event_id]=now;for(const k of Object.keys(o))if(!(Number(o[k])>now-60*86400000))delete o[k];
+      const v=JSON.stringify(o);if(typeof storeRecordValue==='function')storeRecordValue(GOTK,v);else PA_STORAGE.setItem(GOTK,v);}
+    catch(e){console.warn('[eL-log]',e&&e.message);}}
+  //  잠금 안에서 장부를 다시 봄(새 시각 · 줄 되살림 — rsHeal). 줄을 고치면 rsKick이 보내기를 다시 예약. 한 박자 뒤(보내기가 보냄 목록을 적은 뒤에 보게).
+  let rsSoonT=false;const rsSoon=()=>{if(rsSoonT||prevL())return;rsSoonT=true;setTimeout(()=>{rsSoonT=false;try{lockL(()=>{rsHeal();return true;});}catch(_){}},0);};
+  //  모든 키의 줄 → 전송 시각마다 서로 다른 줄의 수(e3 · e6 줄은 줄 ID로 하나 — 같은 줄의 사본은 하나로 셈)
+  function rsClash(all){const m=new Map();let n=0;for(const x of all){if(!x||typeof x.timestamp!=='string')continue;const id=rsIs(x)&&typeof x.support_session_id==='string'?'r:'+x.support_session_id:'o:'+(n++);
+    if(!m.has(x.timestamp))m.set(x.timestamp,new Set());m.get(x.timestamp).add(id);}return t=>(m.get(t)||new Set()).size;}
+  const rsAll=()=>{const out=[];const ks=typeof getQuizLogStorageKeys==='function'?getQuizLogStorageKeys():[LOG3,LOG6];
+    for(const k of ks)try{const a=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(Array.isArray(a))out.push(...a);}catch(_){}return out;};
+  //  장부(저장소의 모든 자리)의 받지 않은 줄을 로그와 견줌 — need = 시각으로 세는 미전송(시각마다 하나 · '보냄' 시각은 0)에 잡히지 않는 줄 수:
+  //   로그에 없거나 그 줄의 시각이 '보냄' · 거름에 있는 장부 줄 하나마다 1 + 시각이 같은 줄 무리(시각이 '보냄'이 아님)마다 (받지 않은 줄 수 − 1) ·
+  //   fix = 고칠 것이 있음(그런 줄 · 다른 줄과 시각이 같은 줄 · 로그의 시각이나 내용이 장부와 다름 — 정리돼 상세가 빠진 줄)
+  function rsScan(all,waitForRewrite){let need=0,fix=false;if(prevL())return {need,fix};
+    const sit=rawL().sit,got=rsGotMap(),ack=rsAck(),grp=new Map(),row=new Map(),bad=t=>ack.has(t)||rsBurn.has(t);let n=0;
+    for(const x of all){if(!x||typeof x.timestamp!=='string')continue;const r=rsIs(x)&&typeof x.support_session_id==='string',id=r?'r:'+x.support_session_id:'o:'+(n++);
+      if(r&&!row.has(x.support_session_id))row.set(x.support_session_id,x);
+      const g=grp.get(x.timestamp)||{ids:new Set(),pend:new Set()};g.ids.add(id);if(!r||!got[x.event_id])g.pend.add(id);grp.set(x.timestamp,g);}
+    for(const [t,g] of grp)if(g.ids.size>1&&!bad(t))need+=Math.max(0,g.pend.size-1);
+    for(const id of Object.keys(sit)){const s=sit[id],d=s&&typeof s.d==='string'?s.d:null;if(!d)continue;
+      for(const j of rsLn(s.ln)){if(got[rsEvJ(j)])continue;const x=row.get(j.i);
+        // 구형 장부 또는 아직 덮어쓰지 못한 구형 로그는 Z로 전송하기 전에 저장부터 마친다.
+        if(j.ts.endsWith('Z')||(x&&x.timestamp.endsWith('Z'))){
+          fix=true;if(waitForRewrite)waitForRewrite.add(j.i);}
+        if(!x||bad(x.timestamp)){need++;fix=true;}
+        else if(grp.get(x.timestamp).ids.size>1||x.timestamp!==j.ts||JSON.stringify(x)!==JSON.stringify(rsFromJ({id,date:d},j)))fix=true;}}
+    return {need,fix};}
+  //  index.html 보내기가 부름(보낼 줄을 고르기 전 — 모든 키의 줄 all): 이번 회에 보내지 않을 e3 · e6 줄(로그 객체).
+  //   ① 받지 않은 줄: 다른 줄과 시각이 같거나 시각이 '보냄' · 거름에 있으면 보내지 않음(새 시각으로 고친 뒤) ② 받은 줄: 같은 시각에 아직 가야 할 다른 줄(사건 ID 없는 줄 · 받지 않은 줄)이 있으면
+  //   보내지 않음(그 시각은 그 줄 몫) — 받은 줄끼리만 겹치면 막지 않는다(하나가 다시 가 서버가 같은 사건 ID를 거르고 그 시각이 '보냄'이 됨 · 막으면 미전송이 영영 남음).
+  //   장부에 고칠 것이 있으면 잠금 안에서 고친다(rsSoon) — 고친 뒤 보내기가 다시 예약된다.
+  function rsHold(all){const out=new Set();if(prevL()||!Array.isArray(all))return out;
+    try{const got=rsGotMap(),ack=rsAck(),cnt=rsClash(all),pend=new Map();
+      const waitForRewrite=new Set();if(rsScan(all,waitForRewrite).fix)rsSoon();
+      for(const x of all)if(x&&typeof x.timestamp==='string'&&!(rsIs(x)&&got[x.event_id]))pend.set(x.timestamp,(pend.get(x.timestamp)||0)+1);   // 시각마다 아직 가야 할 줄 수(받은 e3 · e6 줄은 뺌)
+      for(const x of all){if(!rsIs(x))continue;const g=!!got[x.event_id];
+        if(waitForRewrite.has(x.support_session_id)){out.add(x);continue;}
+        if(g?cnt(x.timestamp)>1&&pend.get(x.timestamp)>0:cnt(x.timestamp)>1||ack.has(x.timestamp)||rsBurn.has(x.timestamp))out.add(x);}}
+    catch(e){console.warn('[eL-log]',e&&e.message);}
+    return out;}
+  //  index.html 미전송 세기가 부름: 시각으로 세면 빠지는 장부의 받지 않은 줄 수
+  function rsNeed(){try{return rsScan(rsAll()).need;}catch(_){return 0;}}
+  const rsLn=a=>Array.isArray(a)?a.filter(j=>j&&typeof j.i==='string'&&(j.u==='E3'||j.u==='E6')&&typeof j.ts==='string'&&Array.isArray(j.it)&&j.it.every(z=>Array.isArray(z)&&typeof z[0]==='string')):[];
+  const rsJoin=(a,b)=>a.concat(b.filter(j=>!a.some(z=>z.i===j.i)));   // 저장소의 장부(a)가 이김 — 이미 로그에 있을 수 있는 쪽
+  const rsSame=(a,b)=>a.length===b.length&&[...a].sort().join(',')===[...b].sort().join(',');
+  const rsRecOf=(x,why)=>Object.assign({d:x.date,keys:x.keys,sec:x.sec,t:rsTabId()},why?{why}:{},x.ln.length?{ln:x.ln}:{});
+  function rsBefore(s0,own){if(prevL())return null;
+    try{let ack=null,got=null;const st={used:new Set(),get ack(){return ack||(ack=rsAck());},get got(){return got||(got=rsGotMap());}},mine=[...rsLeft,...(rsMe?[rsMe]:[])],work=[];
+      for(const x of mine)x.ln=rsJoin(rsLn(s0&&s0[x.id]&&s0[x.id].ln),rsLn(x.ln));   // 다른 탭이 이 자리를 거둬 적은 줄도 받아 둠
+      for(const id of Object.keys(s0||{}))for(const j of rsLn(s0[id]&&s0[id].ln))st.used.add(j.ts);
+      for(const x of mine)for(const j of x.ln)st.used.add(j.ts);
+      for(const x of rsLeft){rsPlan(x,x.why,own,st);work.push(x);}
+      if(rsRec)for(const r of rsRec){const n=rsPlan(r.o,r.why,own,st);
+        if(n===0&&r.o.date<today&&r.o.ln.every(j=>!!st.got[rsEvJ(j)]))rsDrop.add(r.id);else work.push(r.o);}   // 지움 = 새로 적을 줄 없음 · 학습일 지남 · 줄의 사건을 서버가 모두 받음(B2b-1r6 — 보냄 목록의 시각이 아니라 사건 단위)
+      return {st,work};}
+    catch(e){console.warn('[eL-log]',e&&e.message);return null;}}
+  function rsAfter(rs){if(!rs)return;for(const o of rs.work)rsSync(o,rs.st);}
+  function rsMerge(s0){const o={...(s0||{})};if(prevL())return o;
+    //  다른 탭이 이 탭의 자리를 거뒀거나 저장이 덮였어도(잠금 없는 브라우저) 같은 ID로 다시 적는다 — 장부를 합쳐 두었으므로(rsBefore) 이미 나간 줄의 화면은 다시 적지 않는다
+    for(const id of rsDrop)delete o[id];
+    if(rsRec)for(const r of rsRec)if(o[r.id]&&!rsDrop.has(r.id)){const y={...o[r.id]};if(r.o.ln.length)y.ln=r.o.ln;else delete y.ln;o[r.id]=y;}   // 거둔 자리: 장부만 바꿈(열쇠 · 시간 · 주인은 그대로)
+    for(const x of rsLeft)o[x.id]=rsRecOf(x,x.why);
+    if(rsMe)o[rsMe.id]=rsRecOf(rsMe);
+    return o;}
+  function rsDone(sit){for(const id of [...rsDrop])if(!sit[id])rsDrop.delete(id);for(let i=rsLeft.length-1;i>=0;i--)if(sit[rsLeft[i].id])rsLeft.splice(i,1);}
+  //  줄 재료: 자리의 열쇠마다 이 기기 기록(L own — 이번에 저장할 기록)의 결과 — 묶음별. k = 화면 열쇠(다른 날 다시는 '#번호')
+  function rsItem(own,s,kk){const x=RSCR[s];if(!x)return null;const rec=kk?own.checks[L.ckey(s,kk)]:own.screens[s];if(!rec)return null;
+    const T=own.tries[L.tkey(s,kk)],r=rec.r,k=s+(kk?'#'+kk:'');
+    return {u:x.unit,k,t:k+'['+r+(rKind(s)==='order'?';w='+(T?T.w:0):'')+']',g:r!=='read',ok:r==='ok'||r==='solo'};}
+  function rsItems(o,own){const by={E3:[],E6:[]};for(const z of o.keys){const y=rsItem(own,z.s,z.k);if(y)by[y.u].push(y);}return by;}
+  //  사건 ID 꼬리표: 줄이 담은 화면 열쇠 묶음(차례 무관)의 지문 8자 — 같은 사건 ID는 언제나 같은 화면 묶음
+  const rsTag=ks=>{const s=[...ks].sort().join(',');let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193);}return (h>>>0).toString(16).padStart(8,'0');};
+  function rsLine(o,u,items,reason,id,sec){const gr=items.filter(x=>x.g),total=gr.length,correct=gr.filter(x=>x.ok).length;
+    return {lesson:'eng_fin_'+u.toLowerCase(),subject:'english',date:o.date,session_type:'english_final',support_session_id:id,
+      event_id:rsEvOf(id,items.map(x=>x.k)),   // B2b-1r5: 화면 묶음 꼬리표(B2b-1r6: 장부의 rsEvJ와 같은 식)
+      total:total||items.length,correct,percentage:total?Math.round(100*correct/total):0,duration_sec:sec,
+      weak:gr.filter(x=>!x.ok).map(x=>x.k).join(', '),type_breakdown:u+':'+correct+'/'+total,hint_count:0,
+      metrics:{first_attempt_rate:total?Math.round(100*correct/total):null,condition_compliance:null,arrange_success:null,arrange_count:0},
+      condition_miss:'',omr_miss:'',time_complete:'',details:`[${u};stop=${reason}] `+items.map(x=>x.t).join(', '),questions:[],timestamp:'',partial:reason==='exit'||reason==='dayroll',
+      screens:items.map(x=>x.k)};}   // screens = 이 줄에 담은 화면 열쇠(이 기기에만 · 보내지 않음 — 이어 쓸 때 이미 쓴 화면을 가림)
+  const rsKeysOf=d=>typeof d==='string'&&d.includes('] ')?d.slice(d.indexOf('] ')+2).split(', ').map(t=>t.split('[')[0]):[];
+  //  줄 장부 → 로그(B2b-1r5). 이 키(e3 · e6)를 쓰는 곳은 rsSync 하나다(L 잠금 안 — writeL의 rsAfter · sendL의 rsHeal · index.html의 정리는 이 키를 건너뜀).
+  //   rsPlan(장부에 적기 — 로그는 읽기만): ① 로그에 있는데 장부에 없는 이 자리의 줄은 장부로 받는다(같은 줄 ID인데 화면이 다르면 로그 쪽 — 보냈을 수 있는 쪽) ② 장부의 어느 줄에도 없는 화면이 있으면
+  //    **장부에 없는 다음 번호**로 새 줄(시간 = 자리 시간 − 앞 줄들의 시간 · 전송 시각은 장부 · 로그 · 보냄 목록에 없는 새 시각). 돌려줌 = 새 줄 수(0 = 적을 것 없음) · 실패하면 false(장부 그대로).
+  //   rsSync(로그에 쓰기): 장부의 줄 가운데 서버가 받지 않은 것(B2b-1r6 — 사건 단위)을 장부 내용 그대로 로그에 둔다(없으면 더함 · 시각이나 내용이 다르면 바꿈) · 시각이 겹치거나 '보냄' · 거름에 있으면 먼저 새 시각 → 전송 다시 예약(rsKick). 실패해도 장부가 남아 다음 기회에.
+  let rsK=false;const rsKick=()=>{if(rsK)return;rsK=true;setTimeout(()=>{rsK=false;try{kick();}catch(_){}},0);};
+  //  새 전송 시각(B2b-1r6): 지금 시각부터, 장부(st.used) · **모든 키의 로그 줄** · 보냄 목록 · 서버가 거른 시각에 없는 첫 밀리초(이 탭이 아는 한 어느 줄과도 겹치지 않게 —
+  //   다른 탭 · 다른 기기가 같은 밀리초에 쓴 줄은 rsSync · rsHold가 알아본 뒤 다시 고침)
+  // 일반 퀴즈는 UTC 시각을 Z로 적는다. +00:00은 같은 밀리초이고, 늦게 저장될 일반 퀴즈와도 문자열 키가 겹치지 않는다.
+  const rsUtcStamp=ms=>new Date(ms).toISOString().replace(/Z$/,'+00:00');
+  function rsTs(st,ms=Date.now()){
+    if(!st.seen){st.seen=true;for(const t of rsAck())st.used.add(t);for(const t of rsBurn)st.used.add(t);for(const x of rsAll())if(x&&typeof x.timestamp==='string')st.used.add(x.timestamp);}
+    let ts=rsUtcStamp(ms);while(st.used.has(ts)){ts=rsUtcStamp(++ms);}
+    st.used.add(ts);return ts;}
+  function rsAdopt(x,u,own){const ks=Array.isArray(x.screens)?x.screens.filter(k=>typeof k==='string'):rsKeysOf(x.details),ds=typeof x.details==='string'?x.details:'';
+    const d=ds.includes('] ')?ds.slice(ds.indexOf('] ')+2).split(', '):[],m=/;stop=([a-z]+)\]/.exec(ds);
+    return {i:x.support_session_id,u,r:m?m[1]:(x.partial?'exit':'recovered'),ts:String(x.timestamp||''),sec:Number(x.duration_sec)||0,
+      it:ks.map(k=>{const t=d.find(z=>z.split('[')[0]===k);if(t){const r=(/\[([a-z]+)/.exec(t)||[])[1]||'';return [k,t,r!=='read'?1:0,r==='ok'||r==='solo'?1:0];}
+        const p=k.split('#'),y=rsItem(own,p[0],Number(p[1])||0);return y?[y.k,y.t,y.g?1:0,y.ok?1:0]:[k,k+'[?]',0,0];})};}   // 정리된 줄(상세 없음 = 이미 수신)은 이 기기 기록에서
+  function rsPlan(o,reason,own,st){const keep=o.ln.map(j=>({...j}));let n=0;
+    try{const by=rsItems(o,own);
+      for(const u of ['E3','E6']){const key=u==='E3'?LOG3:LOG6,base=o.id+'-'+u.toLowerCase(),logs=JSON.parse(PA_STORAGE.getItem(key)||'[]');if(!Array.isArray(logs))throw Error('invalid-logs');
+        for(const x of logs){const sid=x&&x.support_session_id;if(typeof sid!=='string'||!(sid===base||sid.startsWith(base+'-')))continue;
+          const j=o.ln.find(z=>z.i===sid),a=rsAdopt(x,u,own);if(!j)o.ln.push(a);else if(!rsSame(j.it.map(z=>z[0]),a.it.map(z=>z[0])))Object.assign(j,a);}
+        const mine=o.ln.filter(j=>j.u===u),done=new Set(mine.flatMap(j=>j.it.map(z=>z[0]))),items=by[u].filter(x=>!done.has(x.k));if(!items.length)continue;
+        const sec=Math.max(0,Math.round((o.sec&&o.sec[u])||0)-mine.reduce((s,j)=>s+(Number(j.sec)||0),0));
+        const ids=new Set(o.ln.map(j=>j.i));let id=base;for(let k=2;ids.has(id);k++)id=base+'-'+k;   // 장부에 없는 다음 번호 — 한 번 쓴 줄 ID를 다른 화면 묶음에 다시 쓰지 않는다
+        o.ln.push({i:id,u,r:reason,ts:rsTs(st),sec,it:items.map(x=>[x.k,x.t,x.g?1:0,x.ok?1:0])});n++;}
+      return n;}
+    catch(e){console.warn('[eL-log]',e&&e.message);o.ln=keep;return false;}}
+  const rsFromJ=(o,j)=>Object.assign(rsLine(o,j.u,j.it.map(z=>({k:z[0],t:String(z[1]),g:!!z[2],ok:!!z[3]})),j.r,j.i,Number(j.sec)||0),{timestamp:j.ts});
+  //  전송 시각 겹침 고치기(B2b-1r5 자체 점검): 앱 전송과 서버는 전송 시각으로도 줄을 구별한다 — 서로 다른 줄의 시각이 같으면 한 줄이 가지 않는다(잠금 없는 두 탭이 같은 밀리초에 줄을 만들 때).
+  //   로그에 쓰기 직전 · 다시 보일 때마다 두 로그(e3 · e6)를 다시 읽어, 이 줄과 시각이 같은 다른 줄이 있으면(B2b-1r6: 이미 로그에 있는 줄도 다른 모든 키의 줄 · '보냄' 목록 · 서버가 거른 시각과 견줌) **새 시각을 장부에 먼저 저장**하고 로그의 그 줄도 고친다.
+  //   (B2b-1r6) 옛 시각은 보냄 목록에서 빼지 않는다 — 그 시각은 다른 줄(받아진 줄)의 것일 수 있고, 이 줄의 수신은 사건 단위 표시(GOTK)로만 본다.
+  function rsStamps(){const m=new Map();for(const k of [LOG3,LOG6])try{const a=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(Array.isArray(a))for(const x of a)if(x&&typeof x.timestamp==='string')m.set(x.timestamp,(m.get(x.timestamp)||[]).concat(String(x.support_session_id||'')));}catch(_){}return m;}
+  function rsOther(ts){if(typeof getQuizLogStorageKeys!=='function')return false;
+    try{for(const k of getQuizLogStorageKeys()){if(k===LOG3||k===LOG6)continue;const a=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(Array.isArray(a)&&a.some(x=>x&&x.timestamp===ts))return true;}}catch(_){}
+    return false;}
+  function rsRestamp(o,j,st){
+    try{const s=rawL(),used=new Set();for(const id of Object.keys(s.sit))for(const z of rsLn(s.sit[id]&&s.sit[id].ln))used.add(z.ts);
+      const x=s.sit[o.id],y=x&&rsLn(x.ln).find(z=>z.i===j.i);if(!y)return false;
+      // 구형 Z 장부는 가능하면 원래 밀리초를 유지한다.
+      const oldMs=j.ts.endsWith('Z')?Date.parse(j.ts):NaN;
+      const ts=rsTs({used},Number.isFinite(oldMs)?oldMs:Date.now());y.ts=ts;if(!wrawL(s))return false;   // 장부에 먼저(저장하지 못하면 이번에는 그 줄을 건드리지 않음)
+      for(const q of [...rsLeft,...(rsMe?[rsMe]:[])])if(q.id===o.id)for(const z of q.ln)if(z.i===j.i)z.ts=ts;
+      j.ts=ts;
+      return true;}
+    catch(e){console.warn('[eL-log]',e&&e.message);return false;}}
+  function rsSync(o,st){let all=true;const got=st.got||(st.got=rsGotMap());
+    for(const u of ['E3','E6']){const js=o.ln.filter(j=>j.u===u);if(!js.length)continue;
+      try{const key=u==='E3'?LOG3:LOG6;let logs=JSON.parse(PA_STORAGE.getItem(key)||'[]');if(!Array.isArray(logs))throw Error('invalid-logs');
+        const seen=st.stamps||(st.stamps=rsStamps()),add=[];let ch=false;
+        for(const j of js){if(got[rsEvJ(j)])continue;   // B2b-1r6: 서버가 이 사건을 받음(사건 단위) — 로그에 없거나 정리돼 있어도 손대지 않는다
+          let at=logs.findIndex(x=>x&&x.support_session_id===j.i);
+          const clash=j.ts.endsWith('Z')||(seen.get(j.ts)||[]).some(id=>id!==j.i);
+          if(clash||rsOther(j.ts)||st.ack.has(j.ts)||rsBurn.has(j.ts)){const old=j.ts;if(!rsRestamp(o,j,st)){all=false;continue;}   // 구형 표기 또는 시각 겹침 → 새 시각(장부 먼저)
+            seen.set(old,(seen.get(old)||[]).filter(id=>id!==j.i));seen.set(j.ts,(seen.get(j.ts)||[]).concat(j.i));}
+          const want=rsFromJ(o,j);   // 로그의 그 줄 = 장부 내용 그대로(시각 · 답 — v215 탭이 정리해 상세가 빠진 줄도 되살림)
+          if(at<0){add.push(want);if(!(seen.get(j.ts)||[]).includes(j.i))seen.set(j.ts,(seen.get(j.ts)||[]).concat(j.i));continue;}
+          if(logs.some((x,n)=>n!==at&&x&&x.support_session_id===j.i)){logs=logs.filter((x,n)=>n===at||!(x&&x.support_session_id===j.i));at=logs.findIndex(x=>x&&x.support_session_id===j.i);ch=true;}   // 같은 줄의 사본은 하나로
+          if(JSON.stringify(logs[at])!==JSON.stringify(want)){logs=logs.map((x,n)=>n===at?want:x);ch=true;}}
+        if(!ch&&!add.length)continue;
+        const v=JSON.stringify(logs.concat(add));
+        const ok=typeof storeRecordValue==='function'?storeRecordValue(key,v):(PA_STORAGE.setItem(key,v),true);if(!ok)throw Error('storage');
+        rsKick();}
+      catch(e){console.warn('[eL-log]',e&&e.message);all=false;}}
+    return all;}
+  //  앱을 열 때 · 다시 보일 때(sendL — L 잠금 안): 저장소의 모든 자리의 장부를 보고, 수신 확인이 안 된 줄이 로그에 없으면 다시 쓴다(새 줄은 만들지 않고 자리도 지우지 않는다)
+  function rsHeal(){if(prevL())return;
+    try{const sit=rawL().sit;let ack=null,got=null;const st={get ack(){return ack||(ack=rsAck());},get got(){return got||(got=rsGotMap());}};
+      for(const id of Object.keys(sit)){const x=sit[id],ln=x&&typeof x.d==='string'?rsLn(x.ln):[];if(ln.length)rsSync({id,date:x.d,ln},st);}}
+    catch(e){console.warn('[eL-log]',e&&e.message);}}
+  //  이 탭의 자리를 닫음(closeSitting — 하루 끝 · 나가기 · 날 바뀜): 닫는 자리로 옮기고 쓰기 한 번(잠금 안에서 줄을 장부에 적어 저장한 뒤 로그에 · 자리는 닫힌 이유와 함께 남김 — 지우는 것은 수신 확인 뒤). 진도를 막지 않으므로 기다리지 않는다.
+  function rsClose(reason){if(prevL()){rsMe=null;return true;}if(rsMe){rsLeft.push({...rsMe,why:reason});rsMe=null;}if(rsLeft.length||rsDrop.size)saveL(()=>{});return true;}
+  //  (목록을 1초 안에 못 받으면 잠금 없는 브라우저처럼 — L 잠금을 오래 쥐지 않게. 그때 거둬진 살아 있는 탭의 자리는 그 탭의 rsMerge가 같은 ID로 다시 적는다)
+  //  시작 때(L 잠금 안에서 그 순간의 탭 잠금 목록을 읽고): 저장소의 자리 가운데 지금 자리 · 닫는 중인 자리가 아니고, 닫혔거나(why) · 이 탭 것이거나 · 주인 탭이 살아 있지 않은 것을 거둔다 —
+  //   (B2b-1r5) 장부에 없는 화면만 새 줄로 적고(rsBefore), **새로 적을 것이 없고 · 학습일이 지났고 · 줄이 모두 수신 확인됐을 때만** 저장소에서 지운다. 그 밖에는 남겨 두고 장부의 미확인 줄이 로그에 있는지 본다(rsAfter)
+  function rsRecover(){if(prevL())return Promise.resolve(true);
+    return lockL(async()=>{const lk=lksL();let held=null;
+      if(lk&&typeof lk.query==='function'){try{const q=await Promise.race([lk.query(),new Promise(r=>setTimeout(()=>r(null),1000))]);if(!q)throw Error('query-timeout');held=new Set([...((q&&q.held)||[]),...((q&&q.pending)||[])].map(x=>x&&x.name));}catch(_){held=null;}}
+      try{return writeL(()=>{const sit=rawL().sit;rsRec=[];
+        for(const id of Object.keys(sit)){if((rsMe&&id===rsMe.id)||rsDrop.has(id)||rsLeft.some(x=>x.id===id))continue;
+          const x=sit[id];if(!x||typeof x.d!=='string'||!Array.isArray(x.keys)){rsDrop.add(id);continue;}
+          const closed=typeof x.why==='string'&&!!x.why;
+          if(!closed&&x.t!==rsTabId()&&held&&typeof x.t==='string'&&held.has(TABLK+x.t))continue;   // 주인 탭이 아직 열고 있는 자리
+          rsRec.push({id,why:closed?x.why:'recovered',o:{id,date:x.d,keys:x.keys,sec:x.sec||{},ln:rsLn(x.ln).map(j=>({...j}))}});}});}
+      catch(e){console.warn('[eL-save]',e&&e.message);return false;}
+      finally{rsRec=null;}});}
+  // ── v216 문법 화면 '오늘 한 것 다시 하기'(STEP403 · 사양 v1.6 §3-4 · JH 11/27 · 11/30) ──
+  //  대화·본문 다시 하기(rp*)와 같은 버튼 · 같은 목록 뒤에, 오늘 이 기기에서 마친 문법 문항(채점한 화면 — 덩어리 하나 고르기 · 놓기 · 쓰기 · 고르기 · 시험처럼 · 다른 날 다시)을 잇는다.
+  //  ① 목록: 문항을 마친 순간(finishItem — 진도를 저장한 뒤) 묶음 번호와 문항 열쇠만 이 기기 브라우저의 따로 된 키(RGK)에 적는다 — 그날 것만 · 보내지 않음 · 진도 · 묶음 저장 · 로그와 다른 키.
+  //     맞은 칸(rLk)과 같은 편의 기록이다: 적지 못해도 진도는 그대로이고, 저장 공간이 모자라면 적지 않는다(퀴즈 로그 정리를 부르지 않음). 둘러보기(preview)에서는 적지 않는다.
+  //     결과 로그의 문항 줄(details)은 전송 확인 뒤 지워지므로(index.html compactSentLogEntry) 목록으로 쓸 수 없다.
+  //     다른 기기에서 푼 문법 문항 · 이 판 전에 푼 문항은 목록에 없다 → 열지 않는다(사양 §3-4: 문항을 모르면 짐작해서 열지 않음).
+  //  ② 화면: v215 문법 화면(R · R2 · 공장 R)을 그대로 쓴다. 그 화면은 풀던 화면(cur)과 진도를 바꾸고 save()를 부르므로, 문항 하나를 여는 동안만 '연습 자리'에 들어간다(rgEnter):
+  //     진도 넷 · 풀던 화면 · 앉은 자리 · 미기록 로그를 빈 사본으로 바꿔 두고 preview를 켠다(v215의 둘러보기 길 — save · share · 로그 보관 · 받은 기록 읽기가 꺼짐) · sync2(받은 기록 합치기)도 끈다.
+  //     문항을 마치거나('다음') 나가면(rgLeave) 바꿔 둔 것을 원래 객체 그대로 되돌린다 → 저장소 · L · 묶음 · 로그 · 보내기에 쓰지 않는다.
+  //     완료 화면에서만 열린다(live가 아님 — rollDay · syncDay · flushTime · exit의 저장 길을 모두 건너뜀).
+  //     빈 사본이라 화면은 처음 푸는 모습으로 열린다('이미 놓았어요' 기록 화면이 아님). 처음 보는 문장(C)은 '본 적 있는 문장' 연습 모습으로(도움 1 → 2 → 순서 보여 줌),
+  //     E1 시험처럼(S9)은 처음 풀 때의 조건(S9m · S9u · S9v · S9vl)만 이어받는다.
+  //  ③ 수 자리는 '다시 n/N'(frame). 작은 '홈으로' = 그냥 홈(exit가 연습 자리를 되돌린 뒤 나감). start · endShow도 들어가기 전에 되돌린다.
+  const RGK='pa_english_2026_final_gtoday_v1',RG_MAX=60,RG_KIND={blank:1,arrange:1,check:1,write:1,practice:1,choose:1,exam:1};
+  let rg=null;   // 연습 자리에 들어가 있는 동안만: 되돌릴 것(원래 객체들)
+  const rgSeq=tr=>tr===1?SEQ:tr===2?SEQ2:xOf(tr)?xOf(tr).SEQ:null;
+  const rgIdx=tr=>tr===1?IDX:tr===2?IDX2:xOf(tr)?xOf(tr).IDX:null;
+  //  묶음 번호(1 · 2 · 4 · 5)와 문항 열쇠 → 다시 열 수 있는 문항(채점하는 화면만 — 그림 · 뜻 연결 · 시연 · 시작할 곳 찾기는 아님). 모르는 열쇠는 null.
+  function rgItem(tr,key){try{if(typeof key!=='string')return null;const X=xOf(tr),it=tr===1?itemOf(key):tr===2?itemOf2(key):X?X.itemOf(key):null;if(!it)return null;
+      if(it.type==='step'){const s=rgSeq(tr)[it.idx];if(!s||!RG_KIND[s.kind])return null;}
+      return it;}catch(_){return null;}}
+  function rgRead(){try{const o=JSON.parse(PA_STORAGE.getItem(RGK)||'null');return o&&typeof o==='object'&&typeof o.d==='string'&&Array.isArray(o.a)?o:null;}catch(_){return null;}}
+  //  문항을 마친 순간(finishItem — 진도 저장 뒤): 그날 목록에 한 번(같은 문항을 또 마치면 뒤로). 실패해도 아무 일 없음.
+  function rgMark(item){if(preview||rg||!item||!today)return;try{const tr=item.track||1,key=curKey(item);if(!rgItem(tr,key))return;
+      const o=rgRead(),a=(o&&o.d===today?o.a:[]).filter(e=>Array.isArray(e)&&!(e[0]===tr&&e[1]===key));a.push([tr,key]);
+      PA_STORAGE.setItem(RGK,JSON.stringify({d:today,a:a.slice(-RG_MAX)}));}catch(_){}}
+  //  그날(d — 버튼을 누른 때의 학습일) 이 기기에서 마친 문법 문항(마친 순서)
+  function rgIds(d){try{const o=rgRead();if(!o||o.d!==d)return [];const out=[],seen=new Set();
+      for(const e of o.a){if(!Array.isArray(e))continue;const id=e[0]+'|'+e[1];if(seen.has(id)||!rgItem(e[0],e[1]))continue;seen.add(id);out.push({g:[e[0],e[1]]});}
+      return out;}catch(_){return [];}}
+  //  연습 자리로: 원래 객체를 rg에 두고 빈 사본으로 바꾼다. 저장 · 전송은 preview가 끈다.
+  function rgEnter(tr,key,it){const X=xOf(tr);
+    rg={st,st2,sit,sit2,cur,shared,shared2,held,held2,unsaved,w2last,preview,xs:XB.map(Y=>({st:Y.H.st,sit:Y.H.sit,shared:Y.H.shared,held:Y.H.held,wlast:Y.H.wlast}))};
+    const a=fresh();a.track=rg.st.track||0;for(const k of ['S9m','S9u','S9v','S9vl'])if(rg.st.res&&rg.st.res[k])a.res[k]=rg.st.res[k];
+    st=a;st2=fresh2();sit=null;sit2=null;held=[];held2=[];XB.forEach(Y=>{Y.H.st=Y.fresh();Y.H.sit=null;Y.H.held=[];});
+    preview=true;unsaved=false;
+    const S0=tr===1?st:tr===2?st2:X.H.st,s=it.type==='dc'?rgSeq(tr)[rgIdx(tr)[it.id]]:it.type==='step'?rgSeq(tr)[it.idx]:null;
+    if(s&&s.layer==='C'&&(s.kind==='arrange'||(tr!==1&&s.kind==='write')))S0.res[s.id+'x']='C-seen';   // 처음 보는 문장 → '본 적 있는 문장' 연습 모습(다시 푸는 것이므로)
+    S0.open={key,date:today};
+    cur=tr===1?{key,item:it,w:0,stage:0}:{key,item:it,track:tr,w:0,stage:0};}
+  //  되돌리기: 원래 객체 그대로(연습 자리에서 바뀐 사본은 버린다). 들어가 있지 않으면 아무 일 없음.
+  function rgLeave(){if(!rg)return;const z=rg;rg=null;
+    st=z.st;st2=z.st2;sit=z.sit;sit2=z.sit2;cur=z.cur;shared=z.shared;shared2=z.shared2;held=z.held;held2=z.held2;unsaved=z.unsaved;w2last=z.w2last;preview=z.preview;
+    XB.forEach((Y,i)=>{const v=z.xs[i];Y.H.st=v.st;Y.H.sit=v.sit;Y.H.shared=v.shared;Y.H.held=v.held;Y.H.wlast=v.wlast;});}
+  //  문법 문항 하나 다시 풀기(rpShow가 부름). 마치면('다음') 결과를 버리고 목록의 다음 것 · 끝이면 완료 화면. 열 수 없는 문항은 건너뜀.
+  function rgShow(e){++lgen;lcur=null;rgLeave();
+    const tr=e.g[0],key=e.g[1],it=rgItem(tr,key),X=xOf(tr);
+    const on=()=>{rgLeave();if(!rp)return;rp.i++;rp.st=null;if(rp.i<rp.ids.length)return rpShow();endShow(lEndLines||[DAY_END]);};
+    if(!it||live||busy||!st||!st2)return on();
+    rgEnter(tr,key,it);
+    const me=rg,fin=()=>{if(rg===me)on();};
+    try{
+      if(X){if(it.type==='b')X.R.bretry(it.sid,fin);else if(it.type==='dc')X.R.arrange(X.SEQ[X.IDX[it.id]],fin);else{const s=X.SEQ[it.idx];X.R[s.kind](s,fin);}}
+      else if(tr===2){if(it.type==='b')R2.bretry(it.sid,fin);else if(it.type==='dc')R2.arrange(SEQ2[IDX2[it.id]],fin);else{const s=SEQ2[it.idx];R2[s.kind](s,fin);}}
+      else if(it.type==='b')R.bretry(it.sid,fin);else if(it.type==='dc')R.arrange(SEQ[IDX[it.id]],fin);else{const s=SEQ[it.idx];R[s.kind](s,fin);}}
+    catch(err){console.error('[e1-replay]',err);if(rg===me)on();}}
   const E2=Object.freeze({SEQ2,IDX2,S2,KEY2,LOG_KEY2,CONCEPT2,T14_FROM,RES_KEY2,fresh2,planJ,advanceJ,complete2,resumable2,resumableJ,encode2,decode2,adopt2,reconcile2,mergeQuestions2,mergeRes2,withOpen2,cBase2,triesT10,
     gradedOpen2,closeOne2,token2,keyOf2,itemOf2,seenTarget2,e2Open,e1Fin,e2Fin,t14Due,s9Day,nextStep2,achieve2,unsure2,logRecord2,mergeFacts2,mergeB2,bRound2});
   return Object.freeze({start,status,exit,resend,plan,advance,resumable,complete,stopDay,addSec,encode,decode,newer,gradeWrite,norm,fresh,markSeen,gradedOpen,closeStale,
     adopt,mergeFacts,mergeB,pendingIn,closeOne,itemDone,closeId,logRecord,modeOf,seenOn,takeS9Facts,takeB:takeS9Facts,withMode,tokenOf:(it,r,s)=>token(it,r,s),RES_KEY,SEQ,IDX,S,BUDGET,C2_FROM,TOKEN,KEY,LOG_KEY,CONCEPT,E2,
-    E4:E4X,E5:E5X,planK,advanceK,resumableK,e4Open,e5Open,t14Day,mkX});   // mkX = 시험용(E2 정의로 만든 공장이 E2 엔진과 같게 도는지 확인)
+    E4:E4X,E5:E5X,planK,advanceK,resumableK,e4Open,e5Open,t14Day,mkX,RD:Object.freeze({version:'E3E6_v1.3',C3,C6,RSCR}),
+    RV:Object.freeze({rView,rState,rPos,RXS}),RS:Object.freeze({hold:rsHold,got:rsGot,need:rsNeed}),RG:Object.freeze({KEY:RGK,ids:rgIds}),L,LX:Object.freeze({EVE,examToday,examStep,sessExam,usedL,examOnlyNew,examOnlyOf,beginS,stepKey,liveS,sameOpen,openL,resumeG,examFirstR,planRL,gLive,rLive,mkG,planL,closeL,KEYL,rawL,recsL,viewL,writeL,lockL,saveL,sendL})});   // v216: L = 기기별 기록 순수 함수 · LX = 앱 쪽(시험용 포함)   // mkX = 시험용(E2 정의로 만든 공장이 E2 엔진과 같게 도는지 확인)
 })();
 if(typeof module!=='undefined')module.exports=PA_ENGLISH_FINAL;

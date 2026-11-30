@@ -118,6 +118,7 @@ const PA_SCIENCE_FINAL=(()=>{
   // opt.extra: 규칙보다 새 개념을 하나 더 연다(못 채운 날의 두 번째 단계). opt.overflow: 마지막 단계 — 복습 상한을 넘겨 채움.
   function build(data,state,date,opt){
     opt=opt||{};const extraNew=opt.extra||0;
+    const X=opt.more||null;   // v216 B2b-2b: '5문제 더 풀기'(makeExtra) — {asked: 오늘 낸 문항(Set · 이 자료에 있는 것만), rev: 오늘 낸 복습 수}. 없으면 v215와 같은 길
     const cfg=data.final_plan,{byId,review}=index(data);
     const cards=[...data.concept_cards].sort((a,b)=>a.order-b.order);
     const rec=id=>state[id]&&typeof state[id]==='object'?state[id]:null;
@@ -129,9 +130,9 @@ const PA_SCIENCE_FINAL=(()=>{
     const examEve=!!cfg.no_new_from&&date>=cfg.no_new_from;
     const expected=Math.max(0,gap(date,cfg.intro_deadline)+1)*cfg.study_rate;
     const cap=cfg.review_per_day||2;
-    const used=new Set(),tasks=[];
+    const used=new Set(X?X.asked:[]),tasks=[];   // v216: 추가 회차는 오늘 낸 문항을 이미 쓴 문항으로(같은 문항 · 짝 · 같은 날 금지가 빠짐 — conflict)
     const isRev=id=>!!review[id];
-    const revCount=()=>tasks.filter(t=>isRev(t.id)).length;
+    const revCount=()=>tasks.filter(t=>isRev(t.id)).length+(X?X.rev:0);   // v216: 추가 회차는 오늘 낸 복습과 합쳐 하루 상한
     const conflict=(id,set)=>{
       const q=byId[id];if(!q||set.has(id))return true;
       if((q.not_same_day_with||[]).some(x=>set.has(x)))return true;
@@ -218,7 +219,7 @@ const PA_SCIENCE_FINAL=(()=>{
     //     짝·같은 날 금지·복습 상한은 그대로. 후보가 작아 백트래킹으로 충분(탐색 노드 상한 200,000).
     let searched=false;
     if(tasks.length<5){
-      const fixed=learnTasks.slice(),need=5-fixed.length,cands=[],seen=new Set(fixed.map(t=>t.id));
+      const fixed=learnTasks.slice();let need=5-fixed.length;const greedy=tasks.length-fixed.length;const cands=[],seen=new Set(fixed.map(t=>t.id));
       const add=(id,kind,e)=>{if(!seen.has(id)&&byId[id]){seen.add(id);cands.push({id,kind,e,rev:isRev(id)});}};
       const pool=c=>{const asked=new Set(entries(rec(c.id)).asked);
         return data.exam_prep.filter(q=>q.linked_concept[0]===c.id&&!isRev(q.id)&&!blocked.has(q.id))
@@ -227,7 +228,7 @@ const PA_SCIENCE_FINAL=(()=>{
       for(const c of ranked)for(const q of pool(c))add(q.id,'k');
       for(const x of (data.review_items||[]))if(reviewEligible(x.id))add(x.id,'r');
       for(const c of newCards)for(const q of pool(c))add(q.id,'n');
-      const set=new Set(fixed.map(t=>t.id)),chosen=[];let nodes=0,found=null;
+      const seed=()=>new Set([...(X?X.asked:[]),...fixed.map(t=>t.id)]);let set=seed();const chosen=[];let nodes=0,found=null;   // v216: 추가 회차는 오늘 낸 문항도 함께
       const dfs=(i,rev)=>{
         if(chosen.length===need){found=chosen.slice();return true;}
         if(++nodes>200000){if(nodes===200001)capHits++;return false;}
@@ -235,8 +236,11 @@ const PA_SCIENCE_FINAL=(()=>{
           if((c.rev&&rev>=cap)||conflict(c.id,set))continue;
           chosen.push(c);set.add(c.id);if(dfs(j+1,rev+(c.rev?1:0)))return true;chosen.pop();set.delete(c.id);}
         return false;};
-      if(need>=0&&dfs(0,0)){
-        tasks.length=0;used.clear();
+      let ok=need>=0&&dfs(0,X?X.rev:0);
+      //  v216: 추가 회차는 5문항 조합이 없으면 한 문항씩 줄여 다시 찾는다 — 탐욕 배정보다 많을 때만 쓴다(못 채우면 있는 만큼).
+      if(X)while(!ok&&--need>greedy&&need>0){chosen.length=0;set=seed();nodes=0;found=null;ok=dfs(0,X.rev);}
+      if(ok){
+        tasks.length=0;used.clear();if(X)X.asked.forEach(x=>used.add(x));
         for(const c of found)if(c.kind!=='n'){if(c.kind==='q')pushQ(c.e);else if(c.kind==='r')pushR(c.id);else push(c.id);}
         for(const t of fixed){used.add(t.id);tasks.push(t);}
         for(const c of found)if(c.kind==='n'){used.add(c.id);tasks.push({id:c.id,support:{...support(c.id),stage:'recall',taught:true}});}
@@ -248,11 +252,39 @@ const PA_SCIENCE_FINAL=(()=>{
       for(const e of queue){if(tasks.length>=5)break;if(clash(e.target))continue;pushQ(e);overflow=true;}
       for(const x of (data.review_items||[])){if(tasks.length>=5)break;if(!reviewEligible(x.id)||clash(x.id))continue;pushR(x.id);overflow=true;}
     }
-    if(tasks.length<5)return null;
+    if(tasks.length<(X?1:5))return null;   // v216: 추가 회차는 1~5문항
     return {date,tasks,concepts:[...new Set(tasks.map(t=>t.support.concept))],answers:[],answered:[],exposed:[],completed:false,
       final:{mode:examEve?'exam_eve':finalWeek?'review_week':'normal',new_concepts:newCards.map(c=>c.id),remaining,expected:Math.round(expected*10)/10,
-        review_count:revCount(),overflow:revCount()>cap,forced:extraNew>0,searched}};   // r4: 표시는 실제 상한 초과와 일치
+        review_count:revCount(),overflow:revCount()>cap,forced:extraNew>0,searched,...(X?{more:true,today_asked:X.asked.size,today_review:X.rev}:{})}};   // r4: 표시는 실제 상한 초과와 일치
   }
+  // v216 B2b-2b(사양 v1.15 §4-2): 오늘 낸 문항 = last_day가 오늘인 개념 기록의 asked(update가 같은 날에만 이어 적음 — 다른 기기 기록을 합친 뒤에도 같음)
+  //  + 부르는 쪽이 넘긴 문항(오늘 회차들의 배정). 이 자료에 없는 문항 ID는 뺀다(conflict가 byId를 읽음). rev = 그 가운데 복습 문항 수.
+  //  합친 기록의 asked에 다른 날 것이 섞이면 더 빼는 쪽(덜 냄)이라 안전하다.
+  function todayOf(data,state,date,extraIds){const {byId,review}=index(data),asked=new Set();
+    for(const [k,v] of Object.entries(state||{}))if(/^sci_fin-/.test(k)&&v&&typeof v==='object'&&v.last_day===date)for(const x of entries(v).asked)if(byId[x])asked.add(x);
+    {const dp='d:'+date+':';for(const [k,v] of Object.entries(state||{}))if(/^sci_fin-/.test(k)&&v&&typeof v==='object')for(const x of entries(v).r)if(x.startsWith(dp)&&byId[x.slice(dp.length)])asked.add(x.slice(dp.length));}   // v216 r2: 다른 기기가 같은 날 낸 문항(토큰)
+    for(const x of extraIds||[])if(byId[x])asked.add(x);
+    return {asked,rev:[...asked].filter(x=>review[x]).length};}
+  // '5문제 더 풀기' 배정: 1~5문항 계획 또는 null(낼 문항 없음 — 버튼을 숨김). 기본 회차의 마지막 수단(새 개념 하나 더 · 복습 상한 넘김)은 쓰지 않는다.
+  // v216 r2: 오늘(이 기기 · 받은 기록) 낸 문항 가운데 규칙(개념 · rule_tags)이 이 문항과 겹치는 것이 있는가 — exam_support.record의 도움 판정에 더한다(같은 기기의 오늘 노출과 같은 뜻).
+  function seenToday(data,state,date,id){const {byId}=index(data),q=byId[id];if(!q)return false;const ru=x=>[x.linked_concept[0],...(x.rule_tags||[])],mine=new Set(ru(q));
+    for(const x of [...todayOf(data,state,date).asked,...hintedToday(data,state,date)])if(ru(byId[x]).some(r=>mine.has(r)))return true;return false;}   // v216 r3: 힌트를 본 문항도(다른 기기에서 본 것 포함)
+  // v216 r3(Codex 11/30 ②): 힌트를 본 문항 = 'r:h:<날짜>:<문항>'(힌트를 본 기기가 바로 보냄 · 합치기에서 합집합). 푼 문항(todayOf)에는 넣지 않는다.
+  function hintedToday(data,state,date){const {byId}=index(data),hp='h:'+date+':',out=new Set();
+    for(const [k,v] of Object.entries(state||{}))if(/^sci_fin-/.test(k)&&v&&typeof v==='object')for(const x of entries(v).r)if(x.startsWith(hp)&&byId[x.slice(hp.length)])out.add(x.slice(hp.length));return out;}
+  const hintToken=(date,id)=>'r:h:'+date+':'+id;
+  // v216 r4(Codex 11/30 2차 ②): 힌트 표시는 힌트 전용 기록 하나(HINT_KEY)에 — 그 개념 기록이 아직 없는 문항도 남고, 개념 기록의 다른 칸 · 근거를 건드리지 않는다. 날짜 칸은 고정 옛 날짜.
+  const HINT_KEY='sci_fin-hint',HINT_DAY='2000-01-01';
+  // v216 r5(STEP399 · Codex 11/30 3차 ①): 학습일마다 한 기록(HINT_KEY-<날짜>) — 한 기록에 계속 쌓으면('r:'은 합집합이라 줄지 않는다) 서버 목록 상한 512개를 넘은 뒤부터 서버가 그 행을 읽지 못해
+  //  모든 과목의 진도 전송이 막혔다. 하루치 표시는 문항 수를 넘지 못한다. hintedToday는 모든 sci_fin- 기록의 'r:h:'를 읽으므로 그대로다.
+  const hintKey=tok=>HINT_KEY+'-'+tok.slice(4,14);
+  function noteHint(state,tok,at){const key=hintKey(tok),old=state[key]&&typeof state[key]==='object'?state[key]:null;
+    state[key]={last_day:HINT_DAY,due:HINT_DAY,last_ok:false,introduced:false,error_days:0,last_status:'unknown',independent_days:[],
+      last_questions:sciFinMergeQuestions_([...(old&&Array.isArray(old.last_questions)?old.last_questions:[]),tok],[]),evidence_at:at,event_id:'sci_hint:'+tok.slice(4)};
+    const from=new Date(Date.parse(tok.slice(4,14)+'T00:00:00Z')-D).toISOString().slice(0,10);   // 보낼 것은 그날과 전날 것만 남긴다
+    state.__hints=[...new Set([...(Array.isArray(state.__hints)?state.__hints:[]),tok])].filter(t=>typeof t==='string'&&t.slice(4,14)>=from).slice(-40);
+    return state;}
+  function makeExtra(data,state,date,extraIds){if(!isFinal(data))return null;return build(data,state,date,{more:todayOf(data,state,date,extraIds)});}
   function makePlan(data,state,date){
     // 규칙대로(탐욕 → 조합 탐색) → 새 개념 하나 더(시험 전날이면 forced) → 그래도 못 채우면 복습 상한 넘김(overflow).
     const p=build(data,state,date,{})||build(data,state,date,{extra:1})||build(data,state,date,{extra:1,overflow:true})||build(data,state,date,{overflow:true});
@@ -266,6 +298,7 @@ const PA_SCIENCE_FINAL=(()=>{
     const asked=[...new Set([...(same?e.asked:[]),q.id])],rs=e.r.slice();
     const isReview=!!review[q.id];
     if(isReview&&!rs.includes(q.id))rs.push(q.id);
+    {const dt='d:'+date+':'+q.id;if(!rs.includes(dt))rs.push(dt);}   // v216 r2: 그날 낸 문항 — 'r:d:<날짜>:<문항>'(합치기에서 합집합 · todayOf가 읽음)
     const bad=status==='incorrect'||status==='unknown';
     const qs=[],of=[],modes=[],xs=e.x.slice();let resolved=false,partial=false;
     for(const x of e.q){
@@ -288,6 +321,6 @@ const PA_SCIENCE_FINAL=(()=>{
     return {recheck_of:of.join('+'),recheck_mode:modes.join('+'),recheck_resolved:resolved,recheck_partial:partial,recheck_started:first};
   }
   function pending(state){const out=[];for(const [k,v] of Object.entries(state||{}))if(/^sci_fin-/.test(k))for(const e of entries(v).q)out.push({...e,store:k});return out;}
-  return Object.freeze({isFinal,makePlan,update,entries,encode,storeOf,pending,firstTarget,nextTarget,mergeQuestions:sciFinMergeQuestions_,searchCapHits:()=>capHits});
+  return Object.freeze({isFinal,makePlan,makeExtra,todayOf,seenToday,hintedToday,hintToken,noteHint,HINT_KEY,hintKey,update,entries,encode,storeOf,pending,firstTarget,nextTarget,mergeQuestions:sciFinMergeQuestions_,searchCapHits:()=>capHits});
 })();
 if(typeof module!=='undefined')module.exports=PA_SCIENCE_FINAL;

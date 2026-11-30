@@ -5,6 +5,7 @@ const PA_EXAM_SUPPORT = (() => {
   const KEYS={science:'pa_science_2026_final_v1',english:'pa_english_2026_midterm_v1'};
   const IDS=['sci_fin_b1','sci_fin_b2','sci_fin_b3'];  // 기말 과학 묶음(b2 = 개념 6~10 전기, b3 = 개념 11~14 별과 우주. 배정 설정은 마지막 묶음의 final_plan)
   let loading=false, active=null, pending=null, timer=null, finishIssue='';
+  let moreReq=null,choice=null;   // v216 B2b-2b r3: moreReq = '더 풀기'로 정한 계획(다음 session이 씀) · choice = 고르기 화면(오늘 완료 뒤 홈 카드)
   const tick=()=>typeof performance!=='undefined'?performance.now():Date.now();
   function elapsed(){return timer?Math.round((timer.ms+(timer.start==null?0:tick()-timer.start))/1000):0;}
   document.addEventListener?.('visibilitychange',()=>{if(!timer)return;if(document.hidden&&timer.start!=null){timer.ms+=tick()-timer.start;timer.start=null;}else if(!document.hidden&&timer.start==null)timer.start=tick();});
@@ -12,6 +13,7 @@ const PA_EXAM_SUPPORT = (() => {
   const emphasize=s=>esc(s).replace(/(해당하지 않는|적절하지 않은|올바르지 않은|옳지 않은|바르지 않은|알맞지 않은|거리가 먼|아닌 것|틀린 것|틀린|아닌|않는|없는|못한)/g,'<span class="exam-negative" style="color:#E53935;font-weight:700;text-decoration:underline">$1</span>');
   const day=(d=new Date())=>PA_PROGRESS.day(d);
   const later=n=>{const d=new Date();d.setDate(d.getDate()+n);return day(d);};
+  const laterFrom=(s,n)=>new Date(Date.parse(s+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);   // v216: 추가 회차는 시작한 날부터 센다
   function read(subject){
     const raw=PA_STORAGE.getItem(KEYS[subject]);
     if(!raw)return {};
@@ -245,6 +247,7 @@ const PA_EXAM_SUPPORT = (() => {
     if(PA_RUNTIME.preview)return null;
     try{
       const state=read(subject),p=state.__plan;
+      if(subject==='science'&&p&&(p.extra||state.__rounds))return sciReplayState(state);   // v216 D8: 오늘 답한 모든 회차(1개 이상) — 추가 회차가 없던 날은 아래 v215 그대로
       if(!p?.completed||!supportPlanIsToday(p,day())||!Array.isArray(p.tasks)||p.tasks.length!==5)return null;
       const ids=p.tasks.map(t=>t.id);
       if(new Set(ids).size!==5)return null;
@@ -324,7 +327,7 @@ const PA_EXAM_SUPPORT = (() => {
     if(loading||isReplay())return;
     const state0=replaySourceState(subject),status=document.getElementById(subject+'-support-status');
     if(!state0){refreshReplayButton();if(status)status.textContent='이 기기에 오늘 푼 문제가 없어 다시 연습할 수 없어요.';return;}
-    loading=true;const home=document.getElementById('home-page');home.inert=true;
+    choice=null;loading=true;const home=document.getElementById('home-page');home.inert=true;
     recoverPractice();
     if(status)status.textContent='자료를 준비하고 있어요…';
     try{
@@ -372,8 +375,17 @@ const PA_EXAM_SUPPORT = (() => {
       tasks:spec.ids.map((id,i)=>{const q=data.exam_prep.find(q=>q.id===id);return {id,support:{subject:'english',concept:q.linked_concept[0],
         stage:q.practice_role,new:!mixed&&i>=2,showCard:!mixed&&i===2,taught:!mixed&&i>=2,previousDay:state[q.linked_concept[0]]?.last_day,...(mixed?{mixed:true}:{})}};})};
   }
-  function planFor(data,state,date=day()){
+  function planFor(data,state,date=day(),opt){
     const old=state.__plan;
+    // v216 B2b-2b(사양 v1.15~1.16 §4-2 · README B §25-3 D1): '5문제 더 풀기' = 별도 회차(extra · round · base_day = 오늘). 같은 날 끝나지 않은 추가 회차는 잇는다.
+    if(opt&&opt.more){
+      if(old&&old.extra&&!old.completed&&old.base_day===date)return old;
+      const x=sciFinal(data)?PA_SCIENCE_FINAL.makeExtra(data,state,date,todayIds(state,date)):null;
+      if(!x)return null;
+      x.subject=data.subject;x.started_at=new Date().toISOString();x.id=data.subject+'-'+x.started_at+devTag();x.extra=true;x.base_day=date;x.round=nextRound(state,date);   // r4: 기기 꼬리표 · 회차 번호(다른 기기의 기본 포함)
+      x.tasks.forEach(t=>t.support.subject=data.subject);
+      return x;
+    }
     // An unfinished block survives midnight/absence. Completion on the new day uses that day's five-slot allowance.
     if(old && (!old.completed || supportPlanIsToday(old,date)))return old; // finalized is presentation state, never the next-day gate.
     const p=data.subject==='english'?englishPlan(data,state,date):PA_SCIENCE_FINAL.isFinal(data)?PA_SCIENCE_FINAL.makePlan(data,state,date):PA_SCIENCE_SUPPORT.makePlan(data,state,date);
@@ -382,10 +394,12 @@ const PA_EXAM_SUPPORT = (() => {
     return p;
   }
   function session(data){
-    const state=read(data.subject),plan=planFor(data,state);
+    const state=read(data.subject),req=moreReq;moreReq=null;choice=null;
+    const plan=req&&req.plan?req.plan:planFor(data,state);
     if(!plan)return [];
+    x8Seen(plan);   // v216 X8 (나): 표시의 회차를 이 탭이 다시 열었다 — 표시를 지운다
     const previousPlan=state.__plan;
-    if(previousPlan&&previousPlan.id!==plan.id)PA_PROGRESS.beforeAdvance(data.subject,state);
+    if(previousPlan&&previousPlan.id!==plan.id){PA_PROGRESS.beforeAdvance(data.subject,state);keepRound(data,state,previousPlan,day());}   // v216: 오늘 답한 회차는 다시 풀기용으로
     state.__plan=plan;
     active={subject:data.subject,data,state};
     if(!write(state))throw Error('저장할 수 없어 시작하지 않았어요. 저장 공간을 확인한 뒤 다시 눌러 주세요.');
@@ -444,16 +458,29 @@ const PA_EXAM_SUPPORT = (() => {
       PA_PROGRESS.promote();
       const local=read(subject);
       if(PA_RUNTIME.preview&&local.__plan?.completed)delete local.__plan;
-      if(!PA_RUNTIME.preview&&PA_PROGRESS.guard(subject,local,day())){status.textContent='✓ 오늘 학습 완료 (다른 기기)';return;}
-      const state=PA_PROGRESS.applyStart(subject,local),p=planFor(data,state);
+      const sf=sciFinal(data);choice=null;
+      // v216 X8 (나)(STEP402 · JH 11/30 — Codex 11/30): X8이 새로 연 탭이 그때 고르던(적던) 문항 — 전날의 끝나지 않은 추가 회차라도 닫지 않고 그 문항부터 한 번 잇는다(kp).
+      //  받은 기록을 합친 뒤에도 같은 문항일 때만 · 표시는 여기서 지운다(한 번만 — 제출하지 않고 나간 뒤 다시 누르면 아래 규칙대로 닫고 오늘 기본 5문제). 표시가 없으면 아래는 앞 후보와 같은 길.
+      let x8st=null,kp=null;
+      if(sf&&!PA_RUNTIME.preview&&x8Keep(local)){x8st=PA_PROGRESS.applyStart(subject,local);kp=x8Keep(x8st)&&x8Drop()?x8st.__plan:null;}
+      if(!kp&&!PA_RUNTIME.preview&&PA_PROGRESS.guard(subject,local,day())){
+        // v216 D7: 다른 기기가 오늘 마친 날 — 고르기 화면(받은 기록으로 '더 풀기'). r4(Codex 11/30 2차 ③): 전날의 끝나지 않은 추가 회차를 먼저 닫는다(그 답을 보내고 '더 풀기'가 가려지지 않게).
+        if(sf){choose(subject,data,closeStale(subject,PA_PROGRESS.applyStart(subject,local),false),true);return;}
+        status.textContent='✓ 오늘 학습 완료 (다른 기기)';return;}
+      let state=x8st||PA_PROGRESS.applyStart(subject,local);
+      if(!kp){
+      if(sf)state=closeStale(subject,state,false);   // v216 D2: 전날의 끝나지 않은 추가 회차는 닫고 오늘 기본 5문제
+      if(sf&&state.__plan?.extra&&!state.__plan.completed){choose(subject,data,state,false);return;}   // v216 D6: 같은 날 끝나지 않은 추가 회차 — 고르기 화면에서 잇기
+      }   // kp면 아래 planFor가 그 끝나지 않은 계획을 그대로 돌려준다(하던 곳에서 이어 하기와 같은 길)
+      const p=planFor(data,state);
       if(!p){status.textContent=subject==='english'?`준비된 ${data.launch_days.length}학습일 완료 · 다음 분량 준비 중`:'준비된 학습을 마쳤어요';return;}
-      if(p.completed){active={subject,data,state};finalize();status.textContent='✓ 오늘 학습 완료';return;}
+      if(p.completed){active={subject,data,state};finalize();if(sf){choose(subject,data,active.state,false);return;}status.textContent='✓ 오늘 학습 완료';return;}   // v216 D6: 오늘 완료 뒤 카드 = 고르기 화면
       QUIZ_DATA=data;currentSubject=subject;currentLesson=data.lesson;currentMode='exam_prep';
       retryMode=false;originalSession=[];originalSessionAnswers=[];loadQuestionHistory();
       document.getElementById('btn-support-details').hidden=true;
       const exit=document.querySelector('.btn-quit');exit.textContent='홈으로 돌아가기';exit.style.display='';
       await startSession();
-      document.querySelector('.header-title').textContent=(subject==='english'?'오늘의 영어':'오늘의 과학')+' · 5문제';
+      document.querySelector('.header-title').textContent=(subject==='english'?'오늘의 영어':'오늘의 과학')+' · '+(((active&&active.state.__plan&&active.state.__plan.tasks)||[]).length||5)+'문제';   // v216 D5
       status.textContent='하던 곳에서 이어 하기';
     }catch(e){status.textContent='학습을 시작하지 못했어요. 저장 공간과 연결을 확인한 뒤 다시 눌러 주세요.';console.error('[exam-start]',e);}
     finally{loading=false;home.inert=false;}
@@ -503,9 +530,10 @@ const PA_EXAM_SUPPORT = (() => {
     return `<div style="overflow-x:auto;margin:10px 0"><table style="border-collapse:collapse;width:100%;font-size:14px;line-height:1.45"><thead><tr>${t.head.map(h=>`<th style="${cell}background:#eef3fb;color:#234c80">${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map((v,i)=>`<td style="${cell}${i===0?'font-weight:700;':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;}
   function cardTips(t){return Array.isArray(t)?`<div class="science-tip">기억할 점<ul style="margin:6px 0 0;padding-left:18px">${t.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:`<p class="science-tip">기억할 점 · ${esc(t)}</p>`;}
   function cardMarkup(c){return `<section class="science-support-card"><h2>${esc(c.term)}</h2>${visualMarkup(c)}<p class="exam-card-lines">${esc(c.easy_explanation)}</p>${c.definition?`<p class="exam-card-def" style="margin:8px 0 0;font-size:15px;line-height:1.55"><b>핵심 정의</b> · ${esc(c.definition)}</p>`:''}${cardTable(c.table)}${cardTips(c.exam_tip)}<small>교과서 ${c.source_refs[0].printed_pages.join('·')}쪽</small></section>`;}
-  function expose(state,q){
-    state.__exposures=state.__exposures||{};const list=state.__exposures[day()]||[];
-    state.__exposures={[day()]:[...new Set([...list,...rules(q)])]};
+  function expose(state,q,key){
+    key=key||dkey();   // v216: 추가 회차는 시작한 날의 노출(JH v1.16)
+    state.__exposures=state.__exposures||{};const list=state.__exposures[key]||[];
+    state.__exposures={[key]:[...new Set([...list,...rules(q)])]};
   }
   function before(q){
     if(!q._support)return false;
@@ -513,7 +541,7 @@ const PA_EXAM_SUPPORT = (() => {
     if(!s.showCard||s.ready)return false;
     const c=QUIZ_DATA.concept_cards.find(c=>c.id===s.concept);
     const state=JSON.parse(JSON.stringify(active.state));expose(state,q);
-    state.__exposures[day()]=[...new Set([...state.__exposures[day()],...(c.rules||[])])];
+    state.__exposures[dkey()]=[...new Set([...state.__exposures[dkey()],...(c.rules||[])])];
     if(!write(state))return true;
     active.state=state;
     const box=document.getElementById('question-container');box.style.display='block';
@@ -530,8 +558,14 @@ const PA_EXAM_SUPPORT = (() => {
   function markHelp(q,kind){
     const st=JSON.parse(JSON.stringify(active.state));const t=st.__plan.tasks.find(t=>t.id===q.id);
     t.support[kind]=true;expose(st,q);
+    // v216 r3 · r4(Codex 11/30 ② · 2차 ②): 과학 기말 힌트 — 'r:h:<날짜>:<문항>'을 힌트 전용 기록에 적고 바로 보낸다(다른 기기에서 맞혀도 '도움 받아 맞힘' · 같은 복습일 · 재확인 예약 유지).
+    //  그 개념 기록이 아직 없는 문항(첫 복습 문항 · 새 개념)도 간다. 힌트만 본 문항은 푼 문항에 넣지 않는다. 보내기 = PA_PROGRESS.sciHints(실패해도 다음 동기화가 다시 넣음).
+    const hintNote=kind==='hint'&&!isReplay()&&PA_SCIENCE_FINAL.isFinal(active.data);
+    if(hintNote)PA_SCIENCE_FINAL.noteHint(st,PA_SCIENCE_FINAL.hintToken(dkey(),q.id),new Date().toISOString());
     if(!write(st))return false;
-    active.state=st;q._support[kind]=true;hintUsedThisQuestion=true;return true;
+    active.state=st;q._support[kind]=true;hintUsedThisQuestion=true;
+    if(hintNote)try{PA_PROGRESS.sciHints(st);PA_PROGRESS.sync();}catch(_){}
+    return true;
   }
   function record(q,correct){
     if(!q._support)return {};
@@ -547,25 +581,31 @@ const PA_EXAM_SUPPORT = (() => {
       return {answer_status:status,practice:true,practice_assisted:helped,
         plan_date:active.state.__plan?.date||date,answer_date:date};
     }
-    const s=q._support,state=JSON.parse(JSON.stringify(active.state)),old=state[s.concept]||{},date=day();
-    const helped=!!(hintUsedThisQuestion||s.hint||s.countWarning||s.taught||!s.previousDay||s.previousDay>=date||
-      rules(q).some(r=>(state.__exposures?.[date]||[]).includes(r)));
+    const s=q._support,state=JSON.parse(JSON.stringify(active.state)),old=state[s.concept]||{};
+    const xp=state.__plan&&state.__plan.extra&&state.__plan.base_day?state.__plan:null,date=xp?xp.base_day:day();   // v216 D2(JH v1.16): 추가 회차는 시작한 날로 집계 — 실제 답한 날 · 시각은 answer_date · answered_at
+    const fin=PA_SCIENCE_FINAL.isFinal(active.data);
+    // v216 r4(Codex 11/30 2차 ②): 이 문항의 힌트를 오늘 본 적이 있으면(다른 기기에서 본 것 · 나갔다 온 뒤 포함) 힌트를 쓴 답과 같게 채점한다 — 도움 판정뿐 아니라 clean(오답 일수 · 다음 복습일)도.
+    const hintQ=!!(hintUsedThisQuestion||(fin&&PA_SCIENCE_FINAL.hintedToday(active.data,state,date).has(q.id)));
+    const helped=!!(hintQ||s.hint||s.countWarning||s.taught||!s.previousDay||s.previousDay>=date||
+      rules(q).some(r=>(state.__exposures?.[date]||[]).includes(r))||
+      (fin&&PA_SCIENCE_FINAL.seenToday(active.data,state,date,q.id)));   // v216 D10: 받은 기록에서 오늘 낸 · 힌트 본 문항과 규칙이 겹침(같은 기기는 늘 오늘 노출에 있음)
     const diagnostic=s.stage==='diagnostic';
     const status=q._support_unsure?'unknown':!correct?'incorrect':diagnostic?'precheck':helped?'assisted':'independent';
     const independent=status==='independent';const same=old.last_day===date;
-    const clean=correct&&!q._support_unsure&&!hintUsedThisQuestion;
+    const clean=correct&&!q._support_unsure&&!hintQ;   // v216 r4: 힌트를 본 문항(다른 기기 포함)
     const errorDays=diagnostic?(old.error_days||0):independent?0:!clean&&(!same||old.last_ok)?(old.error_days||0)+1:(old.error_days||0);
     state[s.concept]={...old,introduced:old.introduced||!diagnostic,last_day:date,last_ok:clean&&(!same||old.last_ok),
-      due:same&&clean&&old.due?old.due:later(!clean&&errorDays>=3?2:independent?3:1),error_days:errorDays,
+      due:same&&clean&&old.due?old.due:(xp?laterFrom(date,!clean&&errorDays>=3?2:independent?3:1):later(!clean&&errorDays>=3?2:independent?3:1)),error_days:errorDays,
       independent_days:[...new Set([...(old.independent_days||[]),...(independent?[date]:[])])].slice(-8),last_status:status,
       last_questions:same?[...new Set([...(old.last_questions||[]),q.id])]:[q.id]};
     // 기말: 틀린 문항을 다른 날 다시 낼 표시를 같은 개념 기록(last_questions)에 이어 적는다 — 기기 간 공유되는 기존 필드만 쓴다.
     // r2: 재확인 정보(최초 오답 문항·같은 문항/다른 형식·해결 여부)를 풀이 기록에 남긴다.
     const recheck=PA_SCIENCE_FINAL.isFinal(active.data)?PA_SCIENCE_FINAL.update(active.data,state[s.concept],old,q,s,status,date):null;
     state.__usage=state.__usage||{};state.__usage[q.id]=(state.__usage[q.id]||0)+1;
-    expose(state,q);pending=state;s.answered=true;
+    expose(state,q,date);pending=state;s.answered=true;
     return {support_subject:active.subject,support_concept:s.concept,support_stage:s.stage,support_assisted:helped,
-      answer_status:status,learning_day:state.__plan.learningDay||null,plan_date:state.__plan.date,answer_date:date,
+      answer_status:status,learning_day:state.__plan.learningDay||null,plan_date:state.__plan.date,answer_date:xp?day():date,
+      ...(xp?{base_day:xp.base_day,round:xp.round}:{}),...(fin?{answered_at:new Date().toISOString()}:{}),...(hintQ&&!hintUsedThisQuestion?{hint_prior:true,hint_used:true}:{}),   // r4: 답한 시각은 기말 과학 답 모두에(닫는 회차의 개념별 근거 시각) · hint_prior = 이 문항의 힌트를 앞서(다른 기기 등) 봄 — r5: 그 답도 힌트를 쓴 답(hint_used)이다. 결과 행의 힌트 수 · 첫시도 정답률 · 💡이 힌트를 본 기기와 같아진다
       count_warning:!!s.countWarning,rule_tags:q.rule_tags||[],diagnostic,
       ...(recheck&&recheck.recheck_of?{recheck_of:recheck.recheck_of,recheck_mode:recheck.recheck_mode,recheck_resolved:recheck.recheck_resolved,...(recheck.recheck_partial?{recheck_partial:true}:{})}:{}),
       ...(recheck&&recheck.recheck_started?{recheck_started:true}:{})};
@@ -584,7 +624,7 @@ const PA_EXAM_SUPPORT = (() => {
       p.completed=complete;pending=null;return true;
     }
     const newlyCompleted=complete&&!p.completed;
-    if(complete&&!p.completed){p.completed=true;p.completed_day=day();state.completed_days=(state.completed_days||0)+1;PA_PROGRESS.stamp(state,active.subject,p);}
+    if(complete&&!p.completed){p.completed=true;p.completed_day=p.extra&&p.base_day?p.base_day:day();if(!p.extra)state.completed_days=(state.completed_days||0)+1;PA_PROGRESS.stamp(state,active.subject,p);}   // v216 D2: 추가 회차의 완료일 = 시작한 날
     if(!write(state)){sessionAnswers.pop();currentSession[currentQuestionIndex]._support.answered=false;pending=null;return false;}
     active.state=state;pending=null;
     if(newlyCompleted){
@@ -793,7 +833,7 @@ const PA_EXAM_SUPPORT = (() => {
   function detail(a){
     if(a.practice)return "";
     if(!a.support_subject)return PA_SCIENCE_SUPPORT.detail(a);
-    return `[${a.support_subject};concept=${a.support_concept};stage=${a.support_stage};status=${a.answer_status};assisted=${Number(a.support_assisted)};plan=${a.plan_date};answered=${a.answer_date};countHelp=${Number(a.count_warning)}${a.selected_indices?';selected='+a.selected_indices.map(i=>i+1).join('+'):''}${Array.isArray(a.display_order)?';shown='+a.display_order.map(i=>i+1).join('-'):''}${a.writing_error?';writing='+a.writing_error+';words='+a.word_count+';typed='+encodeURIComponent(a.writing_normalized):''}${a.recheck_of?';recheck_of='+a.recheck_of+';recheck='+a.recheck_mode+';resolved='+Number(!!a.recheck_resolved)+(a.recheck_partial?';partial=1':''):''}${a.recheck_started?';recheck_start=1':''}]`;
+    return `[${a.support_subject};concept=${a.support_concept};stage=${a.support_stage};status=${a.answer_status};assisted=${Number(a.support_assisted)};plan=${a.plan_date};answered=${a.answer_date}${a.answered_at&&atKst(a.answered_at)?';at='+atKst(a.answered_at):''};countHelp=${Number(a.count_warning)}${a.selected_indices?';selected='+a.selected_indices.map(i=>i+1).join('+'):''}${Array.isArray(a.display_order)?';shown='+a.display_order.map(i=>i+1).join('-'):''}${a.writing_error?';writing='+a.writing_error+';words='+a.word_count+';typed='+encodeURIComponent(a.writing_normalized):''}${a.recheck_of?';recheck_of='+a.recheck_of+';recheck='+a.recheck_mode+';resolved='+Number(!!a.recheck_resolved)+(a.recheck_partial?';partial=1':''):''}${a.recheck_started?';recheck_start=1':''}]`;
   }
   // 최초 완료와 재연습 완료가 같은 요약을 쓴다. 맞힘/틀림/모르겠어요를 합치지 않는다.
   // 맞힘 + 틀림 + 모르겠어요 + 미응답 = 전체. 도움 여부는 합치지 않고 별도 차원으로 센다.
@@ -828,9 +868,11 @@ const PA_EXAM_SUPPORT = (() => {
       document.getElementById('result-page')?.classList.remove('exam-result-top');   // 다른 결과 화면은 가운데 정렬 그대로
       // 시험모드 결과에서 쓰던 버튼/핸들러가 다른 학습 결과 화면에 남지 않게 초기화한다.
       if(againBtn){againBtn.hidden=true;againBtn.onclick=null;}
+      setMore(null,0);
       return;
     }
     const isRep=isReplay(),subject=active?.subject||currentSubject;
+    if(!isRep&&choice)return chooseView(subject);   // v216 D6 · D7: 고르기 화면
     const rp=document.getElementById('result-page');
     if(rp){rp.classList.add('exam-result-top');rp.scrollTop=0;}   // 카드가 붙어도 위쪽이 잘리지 않게 위에서부터 쌓고, 늘 맨 위(요약)부터 연다
     if(isRep)stopLease();
@@ -861,13 +903,178 @@ const PA_EXAM_SUPPORT = (() => {
     if(again){
       again.hidden=!replaySourceState(subject);
       again.textContent=isRep?'한 번 더 같은 문제 풀기':'같은 문제 다시 풀기';
-      again.onclick=()=>{clearReplay();replay(subject);};
+      again.onclick=()=>replayOrCard(subject);   // v216 r4: 날이 바뀐 어제 화면에서는 카드와 같다(과학)
     }
+    setMore(subject,isRep?0:moreCount(active?.data,active?.state,false));   // v216 D5: 'N문제 더 풀기'(낼 문항이 없으면 숨김)
     const home=document.querySelector('#result-page .btn-home');home.disabled=false;home.textContent='홈으로 돌아가기';
     document.getElementById('result-kid-message').textContent=isRep?'✓ 다시 풀기 끝':'✓ 학습 완료';
     document.querySelector('.result-emoji').textContent='🌱';
     return true;
   }
 
-  return {shuffleOrder,replay,isReplay,clearReplay,refreshReplayButton,replaySourceState,summaryCounts,originalCounts,savePractice,savePracticeProgress,recoverPractice,sendPractice,practiceLogs,practiceNotice,start,session,restore,before,after,renderMultiple,record,capture,detail,result,canSave,finalize,finishNotice,leave,showDetails,planFor,englishPlan,gradeWriting,day,read,elapsed,emphasize,photoMissing,photoRetry};
+  // ── v216 B2b-2b r3(STEP397 · 사양 v1.16 §4 · README B §25-3 · §26-4 · §27): 과학 추가 회차 화면 · 기록 ──
+  //  추가 회차도 __plan(extra · round 2, 3… · base_day = 시작한 날)이라 채점 record · 저장 capture · 완료 봉투 · 결과 로그 · 동기화가 그대로 돈다.
+  //  마친 회차는 __rounds{date, list}에 둔다(다시 풀기용 문항 · 답 — '__' 칸이라 보내지 않음). 과학 기말이 아니면(영어 · 중간 과학) 이 아래는 쓰지 않는다.
+  function sciFinal(data){return !!data&&data.subject==='science'&&PA_SCIENCE_FINAL.isFinal(data);}
+  function dkey(){const p=active&&active.state&&active.state.__plan;return p&&p.extra&&p.base_day?p.base_day:day();}   // 집계하는 날 — 추가 회차는 시작한 날(JH v1.16)
+  function onDay(p,date){return !!p&&(p.extra?p.base_day===date:p.completed?supportPlanIsToday(p,date):p.date===date);}
+  function todayIds(state,date){const ids=[],add=p=>{if(p&&Array.isArray(p.tasks))p.tasks.forEach(t=>ids.push(t.id));};
+    if(state.__rounds&&state.__rounds.date===date)(state.__rounds.list||[]).forEach(add);
+    if(onDay(state.__plan,date))add(state.__plan);return ids;}
+  function todayRounds(state,date){return (state.__rounds&&state.__rounds.date===date?(state.__rounds.list||[]).length:0)+(onDay(state.__plan,date)?1:0);}
+  const copyJ=x=>JSON.parse(JSON.stringify(x));
+  function slim(p){return {id:p.id,date:p.date,extra:!!p.extra,round:p.round||1,base_day:p.base_day||null,completed:!!p.completed,completed_day:p.completed_day||null,
+    completion_event_id:p.completion_event_id||null,tasks:copyJ(p.tasks||[]),answers:copyJ(p.answers||[])};}
+  function pushRound(state,p,date){const list=state.__rounds&&state.__rounds.date===date?state.__rounds.list||[]:[];if(!list.some(x=>x.id===p.id))list.push(slim(p));state.__rounds={date,list:list.slice(-12)};}
+  // 계획을 바꾸기 전: 오늘 답한 회차를 __rounds에 남긴다(다른 날 것은 지움).
+  function keepRound(data,state,prev,date){
+    if(!sciFinal(data))return;
+    if(state.__rounds&&state.__rounds.date!==date)delete state.__rounds;
+    if(prev&&(prev.answers||[]).length&&onDay(prev,date))pushRound(state,prev,date);
+  }
+  // 다시 풀기(D8 · 사양 §4-3): 오늘(집계하는 날) 이 기기에서 실제로 답한 모든 회차의 문항 — 1개 이상 · 중복 없음. 진도 · 익힘 · 재확인은 바꾸지 않는다(replay 그대로).
+  function sciReplayState(state){
+    const date=day(),rounds=(state.__rounds&&state.__rounds.date===date?state.__rounds.list||[]:[]).slice(),p=state.__plan;
+    if(p&&onDay(p,date)&&(p.answers||[]).length&&!rounds.some(x=>x.id===p.id))rounds.push(p);
+    const tasks=[],answers=[],seen=new Set();let last=null;
+    for(const r of rounds){for(const t of r.tasks||[]){const a=(r.answers||[]).find(x=>x.id===t.id);if(!a||!t.support||seen.has(t.id))continue;seen.add(t.id);tasks.push(t);answers.push(a);}
+      if((r.answers||[]).length)last=r;}
+    if(!tasks.length||!last)return null;
+    return {...state,__plan:{...copyJ(last),tasks:copyJ(tasks),answers:copyJ(answers),completed:true}};
+  }
+  // 닫기(D2 · §27): 전날의 끝나지 않은 추가 회차 · (다른 기기가 오늘 마친 날 '더 풀기'를 누르면) 이 기기의 끝나지 않은 기본 회차.
+  //  답한 개념 기록은 retired 봉투로 다른 기기에도(PA_PROGRESS.retireScience — 개념마다 실제로 답한 시각) · 결과 로그는 나갈 때의 부분 기록 + 그것이 모든 답을 담지 못했으면 닫는 행(:closed) ·
+  //  오늘 답한 기본 회차는 다시 풀기용으로 남김.
+  function closeStale(subject,state,other){
+    const p=state.__plan,date=day();
+    if(!p||p.completed)return state;
+    if(!(p.extra?p.base_day!==date:!!other))return state;
+    const st=copyJ(state);
+    const answered=(p.answers||[]).length>0&&!PA_RUNTIME.preview;
+    if(answered&&!PA_PROGRESS.retireScience(st,st.__plan))throw Error('저장할 수 없어 시작하지 않았어요. 저장 공간을 확인한 뒤 다시 눌러 주세요.');
+    // r4: 닫는 회차의 답을 결과 로그에도(첫 부분 기록이 모든 답을 담고 있지 않을 때만 — index.html persistClosedSupportLog). 저장하지 못하면 닫지 않는다.
+    if(answered&&!persistClosedSupportLog(subject,st.__plan))throw Error('저장할 수 없어 시작하지 않았어요. 저장 공간을 확인한 뒤 다시 눌러 주세요.');
+    if(!p.extra&&p.date===date&&(p.answers||[]).length)pushRound(st,st.__plan,date);
+    if(st.__rounds&&st.__rounds.date!==date)delete st.__rounds;
+    delete st.__plan;
+    if(!safeSetItem(KEYS[subject],JSON.stringify(st)))throw Error('저장할 수 없어 시작하지 않았어요. 저장 공간을 확인한 뒤 다시 눌러 주세요.');
+    // r4(Codex 11/30 2차 ①): 풀던 회차가 쥐고 있던 개념도 이제 받은 기록과 합친다 — 닫은 기기도 최신 진도로 다음 회차를 연다.
+    //  (applyStart는 풀던 계획이 건드린 개념의 그 밖 칸을 이 기기 것 그대로 두므로, 계획을 지운 뒤 한 번 더 부른다. 저장하지 못하면 applyStart가 '저장 공간' 길로 멈춘다.)
+    if(answered)try{sendToGoogleSheets();}catch(_){}
+    return PA_PROGRESS.applyStart(subject,st);
+  }
+  // '더 풀기'로 낼 계획(없으면 null) — 고르기 화면의 버튼 수와 누른 뒤의 배정이 같은 길을 쓴다. other = 다른 기기가 오늘 마친 날(이 기기의 끝나지 않은 기본 회차는 닫힐 것으로 본다).
+  function extraFor(data,state,other){
+    if(!sciFinal(data)||!state)return null;
+    const date=day(),st=copyJ(state);
+    if(st.__plan&&st.__plan.extra&&!st.__plan.completed){if(st.__plan.base_day===date)return st.__plan;delete st.__plan;}   // r4: 전날의 끝나지 않은 추가 회차는 누를 때 닫힐 회차 — 없는 것으로 본다
+    const p=st.__plan;
+    if(other){if(p&&!p.completed){if(p.date===date&&(p.answers||[]).length)pushRound(st,p,date);delete st.__plan;}}
+    else if(!p||!p.completed||supportCompletionDate(p)!==date)return null;   // 마친 날이 오늘일 때만 — 자정을 넘겨 마친 추가 회차는 그날 학습이라 오늘은 기본부터(v1.16)
+    return planFor(data,st,date,{more:true});
+  }
+  function moreCount(data,state,other){try{const p=extraFor(data,state,other);return p?p.tasks.length-(p.answers||[]).length:0;}catch(e){console.error('[exam-more]',e);return 0;}}
+  function setMore(subject,n){const b=document.getElementById('btn-sci-more');if(!b)return;b.hidden=!n;b.disabled=false;b.textContent=n?n+'문제 더 풀기':'';
+    b.onclick=n?()=>{if(b.disabled)return;b.disabled=true;startMore(subject).finally(()=>{b.disabled=false;});}:null;}
+  // 고르기 화면(D6 · D7): 오늘 완료 뒤 홈 카드를 누르면 결과 화면 모양 — '✓ 학습 완료' + 이 기기의 마지막 회차 요약(있으면) + N문제 더 풀기 · 같은 문제 다시 풀기 · 홈으로.
+  function choose(subject,data,state,other){
+    active={subject,data,state};QUIZ_DATA=data;currentSubject=subject;currentLesson=data.lesson;currentMode='exam_prep';
+    retryMode=false;currentSession=null;sessionAnswers=[];
+    const p=state.__plan,date=day(),rs=state.__rounds&&state.__rounds.date===date?state.__rounds.list||[]:[];
+    const last=other?null:p&&p.completed&&onDay(p,date)?p:rs.length?rs[rs.length-1]:null;
+    choice={other:!!other,last:last?{total:(last.tasks||[]).length,answers:copyJ(last.answers||[])}:null,n:moreCount(data,state,other)};
+    document.getElementById('btn-support-details').hidden=true;
+    showPage('result-page');
+  }
+  function summaryHtml(c){
+    const how=[c.independent?`도움 없이 맞힘 ${c.independent}`:'',c.assisted?`설명·힌트 본 뒤 맞힘 ${c.assisted}`:'',c.precheck?`처음 사전 확인 맞힘 ${c.precheck}`:''].filter(Boolean).join(' · ');
+    return `<p class="exam-summary-line">총 ${c.total}문항 · 맞힘 ${c.correct} · 틀림 ${c.wrong} · 모르겠어요 ${c.unknown}${c.unanswered?' · 미응답 '+c.unanswered:''}</p>`
+      +(how?`<p class="exam-summary-sub">${how}</p>`:'')+'<p class="exam-summary-note">연습 결과예요. 시험 예상 점수는 아니에요.</p>';
+  }
+  function chooseView(subject){
+    const rp=document.getElementById('result-page');if(rp){rp.classList.add('exam-result-top');rp.scrollTop=0;}
+    document.getElementById('btn-retry').style.display='none';document.querySelector('.result-score').style.display='none';
+    document.getElementById('missed-questions-container').style.display='none';
+    let box=document.getElementById('exam-support-result');if(!box){box=document.createElement('div');box.id='exam-support-result';document.getElementById('result-kid-message').after(box);}
+    box.innerHTML=choice.last?summaryHtml(countAnswers(choice.last.answers,choice.last.total)):'';
+    setMore(subject,choice.n);
+    const again=document.getElementById('btn-support-replay');
+    if(again){again.hidden=!replaySourceState(subject);again.textContent='같은 문제 다시 풀기';again.onclick=()=>replayOrCard(subject);}
+    const home=document.querySelector('#result-page .btn-home');home.disabled=false;home.textContent='홈으로 돌아가기';
+    document.getElementById('result-kid-message').textContent='✓ 학습 완료';
+    document.querySelector('.result-emoji').textContent='🌱';
+    return true;
+  }
+  // 'N문제 더 풀기'(사양 §4-2): 같은 날 끝나지 않은 추가 회차는 잇고, 아니면 새 회차. 날이 바뀐 어제 화면에서 누르면 카드와 같다(오늘 기본).
+  //  r4(Codex 11/30 2차 ③): 어제 화면 분기에서 try 안의 return은 finally 뒤의 start를 건너뛰어 버튼이 아무 일도 하지 않았다 — 표시만 해 두고 끝에서 카드 길로 넘긴다.
+  async function startMore(subject){
+    if(loading)return;
+    clearReplay();choice=null;loading=true;
+    const home=document.getElementById('home-page');if(home)home.inert=true;
+    let toCard=false;
+    try{
+      const data=await loadSubjectData(subject);
+      recoverSupportLogs();recoverPractice();
+      PA_PROGRESS.promote();
+      const local=read(subject),date=day();
+      const other=!PA_RUNTIME.preview&&PA_PROGRESS.guard(subject,local,date);
+      let state=PA_PROGRESS.applyStart(subject,local);
+      const p0=state.__plan;
+      toCard=!other&&!(p0&&(p0.extra?p0.base_day===date:(p0.completed&&supportCompletionDate(p0)===date)));
+      if(!toCard){
+        state=closeStale(subject,state,other);
+        const p=planFor(data,state,date,{more:true});
+        if(!p)choose(subject,data,state,false);   // 낼 문항이 없어짐 — 고르기 화면(버튼 숨김)
+        else{
+          moreReq={plan:p};
+          QUIZ_DATA=data;currentSubject=subject;currentLesson=data.lesson;currentMode='exam_prep';
+          retryMode=false;originalSession=[];originalSessionAnswers=[];loadQuestionHistory();
+          document.getElementById('btn-support-details').hidden=true;
+          const exit=document.querySelector('.btn-quit');exit.textContent='홈으로 돌아가기';exit.style.display='';
+          await startSession();
+          document.querySelector('.header-title').textContent='오늘의 과학 · '+p.tasks.length+'문제';
+        }
+      }
+    }catch(e){
+      moreReq=null;toCard=false;console.error('[exam-more]',e);
+      try{goHome();}catch(_){}
+      const s=document.getElementById(subject+'-support-status');if(s)s.textContent='학습을 시작하지 못했어요. 저장 공간과 연결을 확인한 뒤 다시 눌러 주세요.';
+    }finally{loading=false;if(home)home.inert=false;}
+    if(toCard)return start(subject);
+  }
+  // r4(Cowork 자체 점검): 결과 · 고르기 화면의 '같은 문제 다시 풀기' — 날이 바뀌어 다시 풀 문제가 없는 어제 화면에서 누르면 카드와 같다(오늘 기본 · 위 '더 풀기'와 같은 규칙).
+  //  v215는 홈 카드 문구만 바꿔 화면에서는 아무 일도 일어나지 않았다. 과학만 — 그 밖(영어 중간 지원 · 다시 풀 문제가 있는 날)은 v215 그대로.
+  function replayOrCard(subject){clearReplay();if(subject==='science'&&!replaySourceState(subject))return start(subject);return replay(subject);}
+  // r4(Codex 11/30 2차 ④): 추가 회차 ID = 과목 + 시작 시각 + 기기 꼬리표 — 두 기기가 같은 밀리초에 시작해도 회차 · 결과 로그 사건 · 완료 사건이 따로 남는다(서버는 사건 ID로 중복을 거른다).
+  //  기본 회차 ID는 v215 그대로(과목 + 시작 시각).
+  function devTag(){
+    try{const s=String(PA_PROGRESS.englishFinalDeviceId()).replace(/[^A-Za-z0-9]/g,'').slice(0,8);if(s)return '-'+s;}catch(_){}
+    return '-'+Math.random().toString(36).slice(2,10).padEnd(8,'0');
+  }
+  // 회차 번호: 기본이 1 — 이 기기의 오늘 회차와 받은 기록 · 미전송함의 오늘 완료 사건(다른 기기의 기본 포함)을 합쳐 센 수의 다음.
+  //  r5(STEP399 · Codex 11/30 3차): '큰 쪽'이 아니라 합집합 — 전송 확인으로 미전송함에서 빠진 이 기기의 추가 회차와 받아 둔 다른 기기의 기본을 따로 세어, 바로 이어 누른 회차가 같은 번호가 됐다.
+  function todayRoundIds(state,date){const ids=[],add=p=>{if(p&&typeof p.id==='string')ids.push(p.id);};
+    if(state.__rounds&&state.__rounds.date===date)(state.__rounds.list||[]).forEach(add);if(onDay(state.__plan,date))add(state.__plan);return ids;}
+  function nextRound(state,date){const ids=todayRoundIds(state,date);let n=new Set(ids).size;try{n=PA_PROGRESS.sciRounds(date,ids);}catch(_){}return Math.max(2,n+1);}
+  // r5(Codex 11/30 3차): 결과 로그 문항별 상세에 남기는 실제 답한 시각(한국 시각 · 초 단위 — detail의 at=). 날짜(answered=)만으로는 자정 전후로 푼 답의 시각을 알 수 없다.
+  const atKst=s=>{const t=Date.parse(s);return Number.isFinite(t)?new Date(t+9*3600000).toISOString().slice(0,19)+'+09:00':'';};
+  // ── v216 X8 (나)(STEP402 · JH 11/30 — Codex 11/30 의견 · 설계안 v0.3): X8이 새로 연 탭에 한해, 그때 고르던(적던) 문항부터 전날의 끝나지 않은 추가 회차를 한 번 이어 준다 ──
+  //  표시 = sw.js 확인 조각이 그 탭에 남긴 것(sessionStorage 'pa_x8_keep' = [회차 ID, 문항 ID] — 저장이 확인된 추가 회차의 고르는 중 · 적는 중 화면을 새로 열 때만).
+  //  x8Keep(state): 표시의 회차가 지금도 이 기기의 끝나지 않은 '전날' 추가 회차이고 · 다음에 답할 문항이 그 문항이며 · 고른 보기(적은 글)가 저장돼 있을 때만 그 계획(읽기만).
+  //   다른 탭이 그 회차를 마쳤거나 그 문항에 답했거나 고른 것을 비웠으면 null → 지금 규칙대로 닫힌다. 같은 날이면 null(고르기 화면의 'N문제 더 풀기'로 잇는 기존 길).
+  //  x8Drop(): 표시를 지운다(한 번만). 지워졌는지 확인하지 못하면 false → 잇지 않는다(제출하지 않고 나간 뒤 다시 누르면 오늘 기본 5문제로 갈 수 있어야 한다).
+  //  x8Seen(plan): 이 탭이 표시의 회차를 다시 열면(같은 날 'N문제 더 풀기' 포함) 표시를 지운다 — X8이 끊은 화면으로 한 번 돌아갔으면 그 뒤는 지금 규칙.
+  const X8_KEEP='pa_x8_keep';
+  function x8Mark(){try{const k=JSON.parse(window.sessionStorage.getItem(X8_KEEP));return Array.isArray(k)&&typeof k[0]==='string'&&typeof k[1]==='string'?k:null;}catch(_){return null;}}
+  function x8Keep(state){
+    const k=x8Mark(),p=state&&state.__plan;
+    if(!k||!p||!p.extra||p.completed||!p.base_day||p.base_day===day()||p.id!==k[0]||!Array.isArray(p.tasks))return null;
+    const t=p.tasks[(p.answers||[]).length];   // 다음에 답할 문항(restore가 여는 자리)
+    if(!t||t.id!==k[1])return null;
+    return (Array.isArray(t.selected)&&t.selected.length>0)||(typeof t.draft==='string'&&t.draft!=='')?p:null;
+  }
+  function x8Drop(){try{const s=window.sessionStorage;s.removeItem(X8_KEEP);return s.getItem(X8_KEEP)===null;}catch(_){return false;}}
+  function x8Seen(p){const k=x8Mark();if(k&&p&&p.id===k[0])x8Drop();}
+
+  return {shuffleOrder,more:startMore,replay,isReplay,clearReplay,refreshReplayButton,replaySourceState,summaryCounts,originalCounts,savePractice,savePracticeProgress,recoverPractice,sendPractice,practiceLogs,practiceNotice,start,session,restore,before,after,renderMultiple,record,capture,detail,result,canSave,finalize,finishNotice,leave,showDetails,planFor,englishPlan,gradeWriting,day,read,elapsed,emphasize,photoMissing,photoRetry};
 })();

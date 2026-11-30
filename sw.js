@@ -1,3 +1,4 @@
+// v216 (2026-11-30 후보): 영어 대화·본문 묶음 E3·E6 + 하루 끝 화면(하나 더 하기 · 오늘 한 것 다시 하기) · 과학 'N문제 더 풀기'(추가 회차 — 시작한 날로 집계 · 힌트 표시 · 닫는 행) — english_final.js · exam_support.js · science_final.js · index.html. X8 '새로 엶': 이 sw.js가 열려 있던 옛 화면(읽음 동기화 주소에 판 표시 av가 없는 v215 이하)의 action=daily_read 스크립트 요청에 서버 대신 확인 조각(X8_PROBE)을 답으로 준다 — 조각이 그 화면 안에서 적는 답이 있는지 보고 그 탭을 한 번만 새로 연다(홈 = 바로 · 빈 문제 화면 = 바로 · 적는 중 = 답을 낸 뒤 '다음'에서 · 알 수 없으면 홈으로 돌아갈 때). v216 화면의 요청(av 있음)은 그대로 서버로. 서버(GAS v26 r2) · 사전 캐시 목록 그대로. CACHE_NAME v215->v216, APP_CACHE_NAME/BUILD_VERSION 동반, 세 파일 ?v=216.
 // v215 (2026-11-25 후보, 영어 E1·E2 후속 r2): english_final.js만 — E1 S8a·E2 T8 연습 쓰기의 결과·입력을 저장한 뒤 안내(홈·재실행 뒤 같은 화면·같은 결과) · 연습 쓰기(S8a·T8·U8·V8)를 다른 기기가 먼저 마쳐도 이 기기 쓰기 결과를 한 번 남김 · v214에서 넘어온 채점 도중 상태(S8a·T8 정답 공개 · T14 직접 낸 답) 이어받기 · E2 T10 열린 화면이 받은 기록의 재확인 실패일도 합침(그날 T11 이월) · E2 T14 ①·②는 이 기기에서 직접 낸 첫 답만 채점(결과·해설만 본 문항은 분모·취약 제외). E4·E5는 연습 쓰기 한 자리만 · 서버(GAS v26 r2)·사전 캐시 목록 그대로. CACHE_NAME v214->v215, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=215.
 // v214 (2026-11-25 후보, 영어 E4·E5 r3 — 원고 E4E5 v1.2·시안 v1(GO)·대응표 v1): english_final.js에 셋째 묶음 E4(-thing + 꾸미는 말, U1~U12)·넷째 묶음 E5(목적격 관계대명사, V1~V14) 추가 — E2 엔진을 묶음 정의만 바꿔 쓰는 공장(묶음마다 순서표·진도·저장 키·공유 기록 eng_fin-E4·E5·결과 로그), 하루 배정은 E4가 열리기 전(E2 T13 전)에는 지금 그대로, 시연·도움 문구는 문장 데이터. index.html에 englishFinalRemoteX·enqueueEnglishFinalX·eng_fin-E4·E5 수신 합치기(E2와 같은 규칙), PRECACHE에 img/E4_u1_sparrow_socks.png. E1·E2 채점·공유 규칙·서버(GAS v26) 불변. CACHE_NAME v213->v214, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=214.
 // v213 (2026-11-24 후보 b3, 과학 Ⅷ 별과 우주 — 개념 11~14): lesson_sci_fin_b3.js 신규(카드 4·문항 20, 그림 visual_svg·관측 사진 visual_img 5장, final_plan.planned_total 14)·exam_support.js IDS에 sci_fin_b3·사진 출처 글(패널별 Credit·원출처 링크·CC BY 4.0, 문제 화면도 답 전부터)·사진 문항은 사진이 뜰 때까지 보기 잠금·못 불러올 때 안내(보기 숨김)·LESSON_VERSIONS lesson_sci_fin_b3 fin3-1·PRECACHE에 lesson_sci_fin_b3.js와 img/sci_fin_b3_k13_*.jpg 5장. science_final.js·서버(GAS v26) 불변.
@@ -41,7 +42,7 @@
 // v186 (2026-08-03): 영어 단어 간격 복습(E30) — 서버(GAS v18)가 사다리를 계산하고 클라는 캐시.
 //   device_instance_id·answered_at·recall_mode·question_type 전송, doGet?action=vocab_state pull,
 //   만기 우선 선발(due_cap 램프 + new_min 2), 만기 단어는 카드 없이 냉시험.
-const CACHE_NAME = 'quiz-v215';
+const CACHE_NAME = 'quiz-v216';
 // v169 (2026-06-16): 국어 마인드맵 내용형 교체 — kor2 허브 kor_mindmap_kor2_v2.png, kor3 허브 kor_mindmap_kor3_v2.png(가지별 핵심 불릿 + ⚠함정). lesson_kor2/3 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2) 교체. APP_CACHE_NAME 동반 범프(v168->v169). 캐시 강제 갱신용.
 // v168 (2026-06-16): 사회 마인드맵 내용형 교체 — soc3 허브 soc_mindmap_soc3_v2.png, soc4 허브 soc_mindmap_soc4_v3.png(가지별 핵심 불릿 + ⚠함정). lesson_soc3/4 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2 / v2→v3) 교체. APP_CACHE_NAME 동반 범프(v167->v168). 캐시 강제 갱신용.
 // v167 (2026-06-12): 기말 총점검 보강 — 사회 soc4 환율 그래프 exam 4문항(S4-E040~E043, v1.0->1.1; img/soc_forex_shift_demand_v1.png Pillow 256색 FS 압축 -62% 배선) + 과학 sci2 형식 정합 4건(S2-E026 보기형 재설계·E032/E006 ㄱㄴㄷ 변환·E001 자구, v1.1->1.2). PRECACHE에 soc_forex_shift_demand_v1.png 등재. APP_CACHE_NAME 동반 범프(v166->v167). 캐시 강제 갱신용.
@@ -84,9 +85,9 @@ const CACHE_NAME = 'quiz-v215';
 const PRECACHE_URLS = [
   './pa_runtime.js?v=194',
   './english_exam.js?v=197',
-  './science_final.js?v=207',
-  './english_final.js?v=215',
-  './exam_support.js?v=213',
+  './science_final.js?v=216',
+  './english_final.js?v=216',
+  './exam_support.js?v=216',
   './exam_home.js?v=198',
   './문해력카드/card.html',
   './문해력카드/cards.js',
@@ -269,6 +270,19 @@ function normalisedRequest(reqUrl, origRequest) {
   });
 }
 
+// v216 X8 '새로 엶': 옛 화면(판 표시 av가 없는 읽음 동기화 요청)에 주는 확인 조각. __CB__ 자리에 그 요청의 callback 이름이 들어간다(이름 모양을 먼저 확인).
+const X8_PROBE = "(function (cb) {\n  'use strict';\n  var w = window, d = document, K = 'pa_x8_reload', KK = 'pa_x8_keep';\n  // 읽음 동기화 요청은 '받은 것 없음'(null)으로 끝낸다 — 빈 배열([])을 주면 옛 화면이 이 기기의 읽은 날짜 전부를 서버에 다시 보낸다(index.html 2918행).\n  try { if (typeof w[cb] === 'function') w[cb](null); } catch (e) {}\n  if (typeof w.__pa_x8 === 'function') { try { w.__pa_x8(); } catch (e) {} return; }   // 이미 자리 잡았으면 지금 화면만 다시 본다\n  var ss;\n  try { ss = w.sessionStorage; if (ss.getItem(K)) return; } catch (e) { return; }   // 이 탭은 이미 한 번 새로 열렸다 · 표시를 읽을 수 없으면 열지 않는다\n  var gone = false;\n  function go(from, keep) {   // from: 'h' 홈에서 · 'q' 문제 화면에서(v216 홈이 안내 한 줄을 보인다) · keep: 적던 문항(추가 회차 — v216이 그 문항부터 한 번 이어 준다)\n    if (gone) return;\n    try { ss.setItem(K, from); if (ss.getItem(K) !== from) return; } catch (e) { return; }   // 표시를 남기지 못하면 열지 않는다(되풀이 방지)\n    if (keep) { try { ss.setItem(KK, keep); } catch (e) {} }   // 이 표시는 남기지 못해도 연다 — 옛 판 코드가 그 답을 받으면 안 된다(그때는 v216 규칙대로)\n    gone = true;\n    try { w.location.reload(); } catch (e) {}\n  }\n  function pageId() { var p = d.querySelector('.page.active'); return p ? p.id : ''; }\n  // ── 과학 문제 화면(exam_support renderMultiple) ──\n  function supportQ() { try { var q = currentSession[currentQuestionIndex]; return q && q._support ? q : null; } catch (e) { return null; } }\n  function replay() { try { return !!PA_EXAM_SUPPORT.isReplay(); } catch (e) { return true; } }   // 다시 풀기는 저장하지 않는 연습 — 알 수 없으면 연습으로 본다(열지 않음)\n  function plan() { try { return PA_EXAM_SUPPORT.read(currentSubject).__plan || null; } catch (e) { return null; } }\n  // 'blank' 적은 것 · 고른 것 없음 / 'draft' 고르거나 적는 중 / 'answered' 답을 낸 뒤 / '' 알아보지 못함\n  function quizState() {\n    var box = d.getElementById('question-container');\n    if (!box || box.style.display === 'none') return '';\n    var opts = d.getElementById('study-options');\n    if (opts && box.contains(opts)) {\n      if (opts.dataset.submitted === '1') return 'answered';\n      if (opts.querySelector('[aria-pressed=\"true\"]')) return 'draft';\n      var f = opts.querySelectorAll('textarea,input');\n      for (var i = 0; i < f.length; i++) if (f[i].value) return 'draft';\n      return 'blank';\n    }\n    if (box.querySelector('.science-support-card') && box.querySelector('.science-continue')) return 'blank';   // 개념 카드 — 적는 것이 없는 화면\n    return '';\n  }\n  // 지금 고르거나 적은 것이 저장된 계획과 같은가(과학 화면은 고를 때 · 적을 때마다 계획에 저장한다)\n  function draftSaved(p) {\n    var q = supportQ(), opts = d.getElementById('study-options'), t = null, i;\n    if (!q || !opts || !p || !Array.isArray(p.tasks)) return false;\n    for (i = 0; i < p.tasks.length; i++) if (p.tasks[i] && p.tasks[i].id === q.id) t = p.tasks[i];\n    if (!t) return false;\n    var ta = opts.querySelector('textarea');\n    if (ta) return String(t.draft || '') === ta.value;\n    var b = opts.querySelectorAll('.option-btn'), on = [];\n    for (i = 0; i < b.length; i++) if (b[i].getAttribute('aria-pressed') === 'true') on.push(i);\n    var sel = (Array.isArray(t.selected) ? t.selected.slice() : []).sort(function (x, y) { return x - y; });\n    return on.length > 0 && on.join(',') === sel.join(',');\n  }\n  // 적던 문항 표시: [회차 ID, 문항 ID] — 저장이 확인된 추가 회차의 고르는 중 · 적는 중 화면을 새로 열 때만 남긴다(v216 exam_support x8Keep이 읽음)\n  function keepOf(p) { var q = supportQ(); return q && p && p.id ? JSON.stringify([String(p.id), String(q.id)]) : ''; }\n  // ── 영어 기말 화면(english_final #e1-page) ──\n  // 'blank' 답을 기다리는 화면에 적은 것 · 고른 것 · 놓은 것이 없음 / '' 그 밖(읽는 중 · 답을 낸 뒤 · 알아보지 못함)\n  function engState() {\n    var p = d.getElementById('e1-page'), m = p && p.querySelector('.e1-main');\n    if (!m || p.querySelector('.e1-hold,.e1-blocked')) return '';\n    var label = (m.textContent || '').trim();\n    // 알아보는 배치: 큰 버튼이 꺼져 있고(아직 답을 넣지 않음) 글자가 '제출' · '확인'(글 쓰기 · 순서 놓기)이거나, '다음'이면서 누를 수 있는 조각 · 보기가 있는 화면(눌러서 답하는 화면)\n    if (!m.disabled) return '';\n    if (label !== '제출' && label !== '확인' && !(label === '다음' && p.querySelector('.e1-tile:not([disabled]),.e1-opt:not([disabled])'))) return '';\n    if (p.querySelector('.e1-tile.picked,.e1-tile.lit,.e1-tile[disabled],.e1-opt.ok,.e1-opt.no,.e1-opt[disabled],.e1-note:not([hidden]),textarea[readonly],input[readonly]')) return '';\n    var f = p.querySelectorAll('textarea,input');\n    for (var i = 0; i < f.length; i++) if (f[i].value) return '';\n    return 'blank';\n  }\n  // 지금 화면을 보고 정한다 — 조각이 올 때(화면에 돌아올 때 · 홈이 열릴 때)와 '다음' 뒤에만 부른다(글자를 지우는 도중에 열지 않게).\n  function look() {\n    if (gone) return;\n    var id = pageId();\n    if (id === 'home-page' || id === 'subject-page') return go('h');\n    if (id === 'quiz-page') {\n      if (replay() || !supportQ()) return;\n      var s = quizState();\n      if (s === 'blank') return go('q');\n      // 추가 회차(v216이 만든 계획)는 옛 판 코드가 마지막 답을 채점하면 완료일을 그날로 적는다(자정 뒤면 다음 날 기본 5문제가 막힘) → 적는 중이어도 저장이 확인되면 연다.\n      if (s === 'draft') { var p = plan(); if (p && p.extra && !p.completed && draftSaved(p)) go('q', keepOf(p)); }\n      return;\n    }\n    if (id === 'e1-page' && engState() === 'blank') go('q');\n  }\n  // 답을 낸 뒤의 '다음': 원래 버튼의 처리(저장 포함)가 끝난 다음에 본다.\n  d.addEventListener('click', function (e) {\n    if (gone) return;\n    var t = e.target, b = t && t.closest ? t.closest('#btn-next,#e1-page .e1-main') : null;\n    if (!b) return;\n    if (b.id === 'btn-next') { setTimeout(function () { if (pageId() === 'quiz-page') look(); }, 0); return; }   // 다음 문항이 그려진 뒤('결과 보기'면 결과 화면 → 홈으로 돌아갈 때)\n    if (b.disabled || (b.textContent || '').trim() !== '다음') return;\n    var was = d.querySelector('#e1-page .e1');\n    setTimeout(function () {\n      if (gone || pageId() !== 'e1-page') return;\n      var p = d.getElementById('e1-page'), now = p.querySelector('.e1'), m = p.querySelector('.e1-main');\n      if (!now || now === was || !m) return;                                  // 같은 화면(저장되지 않아 멈춤 · 화면 안 단계)\n      if (p.querySelector('.e1-hold,.e1-blocked,.e1-done')) return;             // 저장 확인 화면 · 하루 끝 화면 → 홈으로 돌아갈 때\n      if ((m.textContent || '').trim() === '홈으로') return;\n      go('q');                                                                  // 앞 화면의 결과가 저장되고 새 화면이 열린 직후(아직 아무것도 넣지 않음)\n    }, 0);\n  }, true);\n  // 홈으로 돌아올 때\n  try {\n    var mo = new MutationObserver(function () { setTimeout(function () { var id = pageId(); if (id === 'home-page' || id === 'subject-page') go('h'); }, 0); });\n    ['home-page', 'subject-page'].forEach(function (id) { var el = d.getElementById(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] }); });\n  } catch (e) {}\n  w.__pa_x8 = look;\n  look();\n})(\"__CB__\");\n";
+function x8Callback(request, reqUrl) {
+  if (request.destination && request.destination !== 'script') return '';
+  const q = reqUrl.searchParams;
+  if (q.get('action') !== 'daily_read' || q.has('av')) return '';
+  const cb = q.get('callback') || '';
+  return /^__daily_read_cb_\d+_\d+$/.test(cb) ? cb : '';
+}
+function x8Response(cb) {
+  return new Response(X8_PROBE.replace('__CB__', cb), { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
 self.addEventListener('install', event => {
   // v198: precache는 HTTP 캐시가 신선해도 서버에 조건부 재검증한다(cache:'no-cache' → If-None-Match/If-Modified-Since; 변경 없는 자산은 304).
   // 이유: 기본 fetch는 max-age(Pages 600초) 안의 구버전 HTTP 캐시 응답을 그대로 precache에 넣을 수 있어, 새 SW가 옛 daily_2026-09.js/daily_index.js를 품을 수 있다.
@@ -293,7 +307,12 @@ self.addEventListener('fetch', event => {
 
   // v128: external origins such as Apps Script webhooks are never app-cache entries.
   const reqUrl = new URL(event.request.url);
-  if (reqUrl.origin !== self.location.origin) return;
+  if (reqUrl.origin !== self.location.origin) {
+    // v216 X8: 옛 화면의 읽음 동기화 요청에만 확인 조각을 답으로 준다. 그 밖의 바깥 요청(v216 화면의 읽음 동기화 포함)은 지금처럼 손대지 않는다.
+    const x8cb = x8Callback(event.request, reqUrl);
+    if (x8cb) event.respondWith(x8Response(x8cb));
+    return;
+  }
 
   // v133: daily v2 normalised-key branch.
   // Network-first; on success cache under query-less key. On failure serve normalised cache.

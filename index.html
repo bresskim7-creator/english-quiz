@@ -1775,6 +1775,9 @@
         /* hidden 속성을 인라인 display로 덮지 않게 규칙으로 분리한다. */
         #btn-support-replay { display:block; width:100%; margin:10px 0; padding:14px; border:1px solid #ccd6e2; border-radius:10px; background:#fff; color:#234c80; font-size:16px; font-weight:700; cursor:pointer; }
         #btn-support-replay[hidden] { display:none; }
+        #btn-sci-more { display:block; width:100%; margin:10px 0 0; padding:14px; border:2px solid #1565C0; border-radius:10px; background:#fff; color:#1565C0; font-size:16px; font-weight:700; cursor:pointer; }   /* v216: 시안 v1.1 .sci-more */
+        #btn-sci-more[hidden] { display:none; }
+        #x8-notice[hidden] { display:none; }   /* v216 X8: 안내 한 줄은 보일 때만 */
         /* 2026-09-24 답 확인 화면 — 시험모드(오늘의 영어·과학 5문제)에서만 붙는 클래스다. */
         .option-btn.exam-mark { color:#1f2933 !important; }
         .option-btn.exam-mark-ok { border-color:#43A047 !important; background:#E8F5E9 !important; }
@@ -1840,10 +1843,11 @@
         <div id="home-page" class="page active">
             <div class="home-title">2학기 기말고사 준비</div>
             <p class="science-home-note">한 번에 한 블록씩 · 하던 곳에서 이어 할 수 있어요</p>
+            <p id="x8-notice" role="status" hidden style="margin:8px 0;padding:10px;background:#e8f0fb;border-radius:8px;color:#234c80;font-size:15px;line-height:1.5;text-align:center;">앱을 새로 열었어요. 하던 과목을 다시 눌러 주세요.</p>
             <div class="subject-grid" id="exam-home-grid">
                 <button class="subject-card daily" onclick="PA_EXAM_HOME.openReading()"><span class="subject-card-icon">📰</span><span class="subject-card-name">오늘의 한 장</span><span class="subject-card-sub" id="exam-reading-status">시험 범위 읽기</span><span id="home-daily-unread-badge" hidden></span></button>
                 <button class="subject-card daily" onclick="PA_EXAM_HOME.openLiteracy()"><span class="subject-card-icon">📖</span><span class="subject-card-name">문해력 한 장</span><span class="subject-card-sub" id="exam-literacy-status">짝 글로 요약 연습</span></button>
-                <button class="subject-card english" onclick="PA_ENGLISH_FINAL.start()"><span class="subject-card-icon">📘</span><span class="subject-card-name">기말 영어 · 문장 만들기</span><span class="subject-card-sub" id="english-support-status">하루 5분</span></button>
+                <button class="subject-card english" onclick="PA_ENGLISH_FINAL.start()"><span class="subject-card-icon">📘</span><span class="subject-card-name">기말 영어</span><span class="subject-card-sub" id="english-support-status">하루 5분</span></button>
                 <button class="subject-card science" onclick="PA_EXAM_SUPPORT.start('science')"><span class="subject-card-icon">🔬</span><span class="subject-card-name">기말 과학 5문제</span><span class="subject-card-sub" id="science-support-status">개념을 알고 적용하기</span></button>
             </div>
             <button id="english-replay" hidden onclick="PA_EXAM_SUPPORT.replay('english')" style="margin:8px 0;padding:12px;border:1px solid #ccd6e2;border-radius:8px;background:#fff;color:#234c80;">같은 문제 다시 풀기 · 영어</button>
@@ -2130,6 +2134,7 @@
                 <div class="result-score"><span id="result-percentage">0</span>%</div>
                 <div class="result-kid-message" id="result-kid-message">오늘 끝! 내일 또 만나요 👋</div>
                 <button class="btn-retry" id="btn-retry" onclick="startRetryRound()" style="display:none;">틀린 문제 다시 풀기</button>
+                <button id="btn-sci-more" class="sci-more" type="button" hidden></button>
                 <button id="btn-support-replay" hidden>같은 문제 다시 풀기</button>
                 <button class="btn-home learning-home" onclick="goHome()">시험 준비 홈</button>
             </div>
@@ -2171,8 +2176,8 @@
         let sessionType = PA_STORAGE.getItem('session_type') || 'A';
         let currentSubject = 'english'; // 'english' | 'korean'
         let currentMindmapBranch = null; // 과학 마인드맵 가지 학습 중이면 가지번호, 아니면 null
-        const BUILD_VERSION = '2026-11-25 v215';
-        const APP_CACHE_NAME = 'quiz-v215';
+        const BUILD_VERSION = '2026-11-30 v216';
+        const APP_CACHE_NAME = 'quiz-v216';
 
         // ── 기말 과학 범위 숨김 (2026-06-06) ──
         // 기말 후 복원: FINALS_MODE = false 한 줄로 셀렉터(sci1~4) 전체 노출 복귀.
@@ -2231,7 +2236,7 @@
         }
 
         function compactSentLogEntry(timestamp) {
-            getQuizLogStorageKeys().forEach(k => {
+            getQuizLogStorageKeys().filter(k => !/^quiz_logs_eng_fin_e[36]$/.test(k)).forEach(k => {   // v216: e3 · e6 로그는 english_final(L 잠금 안)만 쓴다
                 const items = JSON.parse(PA_STORAGE.getItem(k) || '[]');
                 let changed = false;
                 const next = items.map(log => {
@@ -2262,7 +2267,7 @@
         function pruneOldestQuizLogsForQuota() {
             const entries = [];
             const acknowledged = new Set(JSON.parse(PA_STORAGE.getItem('sent_logs') || '[]'));
-            getQuizLogStorageKeys().forEach(k => {
+            getQuizLogStorageKeys().filter(k => !/^quiz_logs_eng_fin_e[36]$/.test(k)).forEach(k => {   // v216: e3 · e6 로그는 english_final(L 잠금 안)만 쓴다
                 const items = JSON.parse(PA_STORAGE.getItem(k) || '[]');
                 items.forEach((log, idx) => {
                     if (log && acknowledged.has(log.timestamp)) entries.push({ key: k, idx, ts: Date.parse(log.timestamp || '') || 0, log });
@@ -2521,6 +2526,7 @@
                     if (!sent.has(log.timestamp)) count++;
                 });
             });
+            try { if(typeof PA_ENGLISH_FINAL!=='undefined'&&PA_ENGLISH_FINAL.RS) count += PA_ENGLISH_FINAL.RS.need(); } catch (_) {}   // v216 B2b-1r6: 시각으로 세면 빠지는 e3 · e6 장부 줄(받지 않았는데 로그에 없음 · 시각이 '보냄'이거나 다른 줄과 같음)
             return count;
         }
 
@@ -2937,7 +2943,7 @@
                 };
                 s = document.createElement('script');
                 var sep = wh.indexOf('?') === -1 ? '?' : '&';
-                s.src = wh + sep + 'action=daily_read&callback=' + cbName + '&_=' + Date.now();
+                s.src = wh + sep + 'action=daily_read&callback=' + cbName + '&_=' + Date.now() + '&av=' + APP_CACHE_NAME.replace('quiz-v', '');   // v216 X8: 판 표시 — sw.js는 이 표시가 없는 요청(옛 화면)에만 확인 조각을 준다
                 s.onerror = function () { finish(false); };
                 document.head.appendChild(s);
                 setTimeout(function () { finish(false); }, 60000);
@@ -4178,6 +4184,8 @@
             }
             installRecordSync();
             runRecordSync();
+            // v216 X8: 옛 판 화면이 '문제 화면에서' 새로 열렸을 때만 홈에 안내 한 줄(탭마다 한 번 — sw.js 확인 조각이 남긴 표시 'q' · 보인 뒤 'shown')
+            try { if (sessionStorage.getItem('pa_x8_reload') === 'q') { sessionStorage.setItem('pa_x8_reload', 'shown'); document.getElementById('x8-notice').hidden = false; } } catch (e) {}
             updateOpsDiagnostics();
             updateExamDdayUi();
             // STEP133: 초기 진입 시 미열람 배지를 위해 daily index를 백그라운드 prefetch
@@ -9319,9 +9327,10 @@
             if(existingLog)return existingLog;
             if(!SUPPORT_LESSONS[subject]||!plan||!plan.completed||typeof plan.id!=='string'||!plan.id.trim())throw Error('invalid-plan');
             const answers=plan.answers,tasks=plan.tasks;
-            if(!Array.isArray(answers)||answers.length!==5||!Array.isArray(tasks)||tasks.length!==5)throw Error('invalid-answers');
+            const N=plan.extra&&Array.isArray(tasks)?tasks.length:5;   // v216 D4: 과학 추가 회차는 1~5문항(낸 문제 수 기준) · 기본은 5 그대로
+            if(!Array.isArray(answers)||answers.length!==N||!Array.isArray(tasks)||tasks.length!==N||N<1||N>5)throw Error('invalid-answers');
             const ids=new Set(tasks.map(t=>t.id));
-            if(ids.size!==5||new Set(answers.map(a=>a.id)).size!==5||answers.some(a=>!ids.has(a.id)||typeof a.correct!=='boolean'||!Number.isFinite(a.time_sec)||a.time_sec<0))throw Error('invalid-answers');
+            if(ids.size!==N||new Set(answers.map(a=>a.id)).size!==N||answers.some(a=>!ids.has(a.id)||typeof a.correct!=='boolean'||!Number.isFinite(a.time_sec)||a.time_sec<0))throw Error('invalid-answers');
             const date=supportCompletionDate(plan);if(!date)throw Error('no-date-evidence');
             const correct=answers.filter(a=>a.correct).length,types={};
             answers.forEach(a=>{const type=a.type||'';types[type]=types[type]||{total:0,correct:0};types[type].total++;if(a.correct)types[type].correct++;});
@@ -9362,6 +9371,60 @@
                 supportRecordFailures.set(subject,reason);return {ok:false,reason};
             }
         }
+        // v216 r4(STEP398 · Cowork 자체 점검 — README B §28): 끝나지 않은 채 닫는 과학 회차(exam_support closeStale)의 답을 결과 로그 한 행으로 남긴다 — 사건 ID '<과정>:science:<회차>:closed'.
+        //  부분 기록(문제 화면의 '홈으로 돌아가기')은 회차마다 사건 ID가 하나(<회차>:partial)라 서버가 첫 것만 받는다. v215의 끝나지 않은 회차는 언젠가 끝까지 풀려 완료 행이 생기지만,
+        //  v216은 회차를 닫는다 — 처음 나간 뒤에 더 답했거나 나가기 없이 앱을 닫았던 회차는 닫을 때의 답이 결과 시트에 없게 된다.
+        //  서버가 받는 첫 부분 기록이 이미 모든 답을 담고 있으면 쓰지 않는다(같은 내용 두 행 방지). 날짜 = 추가 회차는 시작한 날(JH v1.16) · 기본 회차는 마지막 답의 날.
+        //  중도종료 행(partial)이라 완료 기록(getSupportLog)으로 세지 않는다. 저장하지 못하면 false — 부르는 쪽이 닫지 않고 멈춘다(다시 누르면 같은 사건 ID라 한 번만 남는다).
+        // r5(STEP399 · Codex 11/30 3차): 답 내용의 지문(문항 · 정오 · 답한 시각). 부분 기록과 닫을 때의 답이 개수만 같고 내용이 다른 경우(같은 기기의 두 탭이 같은 문항에 다른 답)를 가려낸다.
+        //  로그를 정리(questions · details 삭제)한 뒤에도 남는 칸이다.
+        function supportAnswerSig(answers){return (Array.isArray(answers)?answers:[]).map(a=>a.id+(a.correct?'✓':'✗')+'@'+(a.answered_at||a.answer_date||'')).join('|');}
+        // r5(Codex 11/30 3차): 서버가 '전송 시각 중복'(duplicate_timestamp — 다른 기기의 사건 ID 없는 행과 같은 밀리초)으로 저장하지 않은 과학 결과 행은 받은 것이 아니다.
+        //  새 전송 시각을 붙여 두고(다음 전송에서 다시 감) 이번에는 보냄으로 처리하지 않는다. 같은 사건 ID가 이미 있어 거른 것(duplicate_event_id)은 받은 것이다. 영어 e3 · e6 줄은 english_final RS가 같은 일을 한다.
+        //  시트에 사건 ID 열이 없는 상태(응답 degraded)에서는 부르지 않는다 — 서버가 시각만으로 거르므로 이 행 자신을 이미 받은 것일 수 있다(보내는 쪽 sendToGoogleSheets가 가른다).
+        function restampSupportLog(log){
+            try{
+                const old=log.timestamp,ev=PA_PROGRESS.logEvent(log);let done=false;
+                for(const k of getQuizLogStorageKeys().filter(k=>!/^quiz_logs_eng_fin_e[36]$/.test(k))){
+                    const items=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(!Array.isArray(items))continue;
+                    const hit=items.filter(x=>x&&x.timestamp===old&&x.session_type==='science_support'&&PA_PROGRESS.logEvent(x)===ev);
+                    if(!hit.length)continue;
+                    const ts=newQuizTimestamp();hit.forEach(x=>{x.timestamp=ts;});
+                    if(!storeRecordValue(k,JSON.stringify(items)))return false;
+                    try{PA_PROGRESS.linkLog(hit[0]);}catch(_){}
+                    done=true;
+                }
+                return done;
+            }catch(_){return false;}
+        }
+        function persistClosedSupportLog(subject,plan){
+            try{
+                const answers=Array.isArray(plan?.answers)?plan.answers:[];
+                if(!answers.length||typeof plan.id!=='string'||!plan.id.trim()||plan.completed)return true;
+                const key=supportLogKey(subject,plan),logs=supportLogs(subject,plan),event=PA_CURRICULUM+':'+subject+':'+plan.id+':closed';
+                if(logs.some(x=>x&&x.event_id===event))return true;
+                const first=logs.find(x=>x&&x.partial&&x.support_session_id===plan.id);
+                // r5: 첫 부분 기록이 닫을 때의 답과 같은 내용일 때만 생략한다(r4는 답 개수만 봤다 — 같은 문항에 나중에 낸 답이 결과 시트에서 빠졌다).
+                //  내용을 알 수 없는 부분 기록(지문 없는 옛 판 기록이 정리된 뒤)이면 닫는 행을 쓴다 — 마지막 답을 잃지 않는 쪽.
+                const sig=supportAnswerSig(answers);
+                if(first&&(typeof first.answer_sig==='string'?first.answer_sig===sig:Array.isArray(first.questions)&&supportAnswerSig(first.questions)===sig))return true;
+                const last=answers[answers.length-1].answer_date,date=plan.extra&&validStudyDate(plan.base_day)?plan.base_day:validStudyDate(last)?last:plan.date;
+                if(!validStudyDate(date))return true;
+                const correct=answers.filter(a=>a.correct).length,types={};
+                answers.forEach(a=>{const t=a.type||'';types[t]=types[t]||{total:0,correct:0};types[t].total++;if(a.correct)types[t].correct++;});
+                const arranged=answers.filter(a=>a.type==='arrange'),meta=k=>[...new Set(answers.map(a=>a[k]).filter(Boolean))].join(', ');
+                const log={lesson:supportLessonFor(subject,plan),subject,date,session_type:subject+'_support',support_session_id:plan.id,event_id:event,
+                    total:answers.length,correct,percentage:Math.round(100*correct/answers.length),duration_sec:answers.reduce((n,a)=>n+(a.time_sec||0),0),
+                    weak:answers.filter(a=>!a.correct).map(a=>a.weak_label||a.keyword||a.id).join(', '),score_group:meta('score_group'),recovery_band:meta('recovery_band'),
+                    type_breakdown:Object.entries(types).map(([t,s])=>t+':'+s.correct+'/'+s.total).join(', '),hint_count:answers.filter(a=>a.hint_used).length,
+                    metrics:{first_attempt_rate:Math.round(100*answers.filter(a=>a.correct&&!a.hint_used).length/answers.length),condition_compliance:null,
+                        arrange_success:arranged.length?Math.round(100*arranged.filter(a=>a.correct).length/arranged.length):null,arrange_count:arranged.length},
+                    condition_miss:'',omr_miss:'',time_complete:'',
+                    details:answers.map(a=>a.id+(a.correct?'✓':'✗')+(a.time_sec||0)+'s'+(a.hint_used?'💡':'')+PA_EXAM_SUPPORT.detail(a)).join(', '),
+                    questions:answers.map(a=>({...a})),timestamp:newQuizTimestamp(),partial:true,closed:true,answer_sig:sig};
+                return storeRecordValue(key,JSON.stringify([...logs,log]));
+            }catch(_){return false;}
+        }
         function recoverSupportLogs(){
             for(const subject of Object.keys(SUPPORT_STORAGE)){
                 try{const plan=PA_EXAM_SUPPORT.read(subject).__plan;if(plan?.completed)persistSupportLog(subject,plan);}
@@ -9386,7 +9449,10 @@
             if(subject==='english'&&typeof PA_ENGLISH_FINAL!=='undefined')return PA_ENGLISH_FINAL.status(today);
             const p=state.__plan,days=subject==='english'?window.PA_ENGLISH_EXAM?.launch_days?.length:0;
             if(PA_PROGRESS.guard(subject,state,today))return '✓ 오늘 학습 완료 (다른 기기)';
-            if(p&&!p.completed&&!(subject==='english'&&PA_PROGRESS.doneDays(state).includes(p.learningDay)))return (p.answers||[]).length+'/5 · 이어 하기';
+            // v216 D3: 과학 추가 회차 — 시작한 날이 오늘이면 하다 나가도 '오늘 학습 완료'(전날 것은 다시 열 때 닫힘 → 오늘 기본)
+            if(subject==='science'&&p?.extra&&p.base_day===today&&!(p.completed&&!p.finalized&&!hasSupportLog(subject,p)))return '✓ 오늘 학습 완료';
+            if(subject==='science'&&p?.extra&&!p.completed)return '하루 5문제';
+            if(p&&!p.completed&&!(subject==='english'&&PA_PROGRESS.doneDays(state).includes(p.learningDay)))return (p.answers||[]).length+'/'+((p.tasks||[]).length||5)+' · 이어 하기';
             if(p?.completed&&supportPlanIsToday(p,today)){
                 if(p.finalized)return '✓ 오늘 학습 완료';
                 if(hasSupportLog(subject,p))return '✓ 오늘 학습 완료';
@@ -9445,7 +9511,8 @@
                     try{const items=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(Array.isArray(items))allLogs.push(...items);}
                     catch(_){console.warn('[log-read-fail]',k);}
                 }
-                const seen=new Set(),logs=allLogs.filter(log=>{if(!log?.timestamp||seen.has(log.timestamp))return false;seen.add(log.timestamp);return true;});
+                let rsHold=null;try{if(typeof PA_ENGLISH_FINAL!=='undefined'&&PA_ENGLISH_FINAL.RS)rsHold=PA_ENGLISH_FINAL.RS.hold(allLogs);}catch(_){}   // v216 B2b-1r6: 다른 줄과 시각이 겹친 e3 · e6 줄 · 받지 않았는데 시각이 '보냄'인 줄은 이번 회에 보내지 않음(그 시각은 다른 줄 몫 — 고친 뒤 다시)
+                const seen=new Set(),logs=allLogs.filter(log=>{if(rsHold&&rsHold.has(log))return false;if(!log?.timestamp||seen.has(log.timestamp))return false;seen.add(log.timestamp);return true;});
                 const sentKeys=JSON.parse(PA_STORAGE.getItem('sent_logs')||'[]');
                 const fetches=logs.map(async log=>{
                     const key=log.timestamp;if(sentKeys.includes(key))return;
@@ -9462,7 +9529,9 @@
                         if(!r.ok)throw Error('HTTP '+r.status);
                         let body=null;try{body=JSON.parse(await r.text());}catch(_){}
                         if(isSupportLog&&(!body||body.status!=='ok'))throw Error('support-log ACK missing');
+                        if(isSupportLog&&log.session_type==='science_support'&&body.dedup&&body.reason==='duplicate_timestamp'&&!body.degraded){restampSupportLog(log);throw Error('support-log timestamp taken');}   // v216 r5: 서버가 저장하지 않음(다른 행과 같은 전송 시각) — 새 시각으로 다시. 시트에 사건 ID 열이 없는 상태(degraded)는 시각만으로 거르므로 이 행 자신일 수 있다 — 그때는 지금처럼 받은 것으로
                         if(body&&(body.ok===false||(body.status&&body.status!=='ok')))throw Error('server retry');
+                        try{if(typeof PA_ENGLISH_FINAL!=='undefined'&&PA_ENGLISH_FINAL.RS)PA_ENGLISH_FINAL.RS.got(log,body);}catch(_){}   // v216 B2b-1r6: e3 · e6 줄은 사건 단위 수신 표시(서버가 시각 중복으로 거른 것은 수신이 아님 — 새 시각으로 다시)
                         if(isSupportLog&&!sentKeys.includes(key))sentKeys.push(key);
                         // Persist ACK before compacting details; otherwise a storage failure can lose unsent evidence.
                         const current=JSON.parse(PA_STORAGE.getItem('sent_logs')||'[]');
@@ -9575,7 +9644,7 @@
                         timestamp: new Date().toISOString(),
                         partial: true
                     };
-                    if(QUIZ_DATA?.support_mode){const p=PA_EXAM_SUPPORT.read(currentSubject).__plan;log.support_session_id=p.id;log.event_id=p.id+':partial';}
+                    if(QUIZ_DATA?.support_mode){const p=PA_EXAM_SUPPORT.read(currentSubject).__plan;log.support_session_id=p.id;log.event_id=p.id+':partial';if(p.extra&&p.base_day)log.date=p.base_day;if(currentSubject==='science')log.answer_sig=supportAnswerSig(sessionAnswers);}   // v216 r4: 추가 회차의 부분 기록 날짜 = 시작한 날 · r5: 답 지문(닫는 행을 생략할지 내용으로 비교)
                     const quitLogsKey = (typeof currentLesson === 'string' && isNaN(currentLesson)) ? `quiz_logs_${currentLesson}` : `quiz_logs_L${currentLesson}`;
                     const logs = JSON.parse(PA_STORAGE.getItem(quitLogsKey) || '[]');
                     logs.push(log);
@@ -9596,6 +9665,7 @@
             if (pageId !== 'daily-page') stopDailyResultSound();   // v201: 오늘의 한 장 화면을 떠나면 남은 결과음 정지
             document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
             document.getElementById(pageId).classList.add('active');
+            if (pageId !== 'home-page') { const x8n = document.getElementById('x8-notice'); if (x8n) x8n.hidden = true; }   // v216 X8: 홈을 떠나면 안내를 거둔다
             if (pageId === 'result-page') PA_EXAM_SUPPORT.result();
             if (pageId === 'home-page') { PA_EXAM_HOME.refresh(); PA_PROGRESS.sync(); }
         }
@@ -10699,6 +10769,7 @@ const PA_PROGRESS=(()=>{
   }
   function localToday(subject,state,today){
     if(state.__plan?.completed&&state.__plan.completed_day===today)return true;
+    if(subject==='science'&&state.__plan?.extra&&state.__plan.base_day===today)return true;   // v216 D3: 오늘 추가 회차 = 오늘 기본을 마친 뒤(하다 나가도 다른 기기 완료로 잘못 보이지 않게)
     try{return outbox().some(e=>e.subject===subject&&(subject!=='science'||finalEnvelope(e))&&(e.items||[]).some(i=>i.kind==='completion_day'&&i.study_day===today));}catch(_){return true;} // uncertainty must not trigger remote guard
   }
   function guard(subject,state,today=day()){
@@ -10715,7 +10786,7 @@ const PA_PROGRESS=(()=>{
     if(subject==='english')state.__completed_learning_days=union(state.__completed_learning_days||[],[p.learningDay]);
     state.__progress_curriculum=PA_CURRICULUM;
     for(const id of union([],p.answers.map(a=>a.support_concept).filter(Boolean)))if(state[id]){
-      state[id].evidence_at=p.completed_at;state[id].event_id=p.completion_event_id;
+      state[id].evidence_at=sciAnsweredAt(p,id,state[id],true)||p.completed_at;state[id].event_id=p.completion_event_id;   // v216 r4: 기말 과학은 그 개념을 실제로 답한 시각 · r5: 답 시각을 모르는 옛 판(v215) 답은 답한 날 0시(닫는 길과 같은 관례) — 회차 완료 시각을 붙이지 않는다
     }
   }
   function completionEnvelope(subject,state){
@@ -10723,7 +10794,8 @@ const PA_PROGRESS=(()=>{
     const id=p.completion_event_id||`${PA_CURRICULUM}:${subject}:${p.id}`;
     // Pre-upgrade completed blocks have only day precision; don't invent today's evidence.
     const evidence=p.completed_at||completedDay+'T00:00:00+09:00',items=[];
-    for(const key of union([],p.answers.map(a=>a.support_concept).filter(Boolean))){const c=concept(state[key],evidence,id);if(c)items.push(item('concept',subject,key,c,id,c.last_day));}
+    for(const key of union([],p.answers.map(a=>a.support_concept).filter(Boolean))){const own=sciFin(key)&&obj(state[key])&&state[key].event_id===id&&iso(state[key].evidence_at)?state[key].evidence_at:evidence;   // v216 r4: stamp가 적은 개념별 답 시각
+      const c=concept(state[key],own,id);if(c)items.push(item('concept',subject,key,c,id,c.last_day));}
     items.push(item('completion_day',subject,completedDay,{v:1,done:true,learningDays:subject==='english'?[p.learningDay]:[],events:[id]},id,completedDay));
     return {id,subject,source:'completion',items,local_plan:copy(p),logAck:false,progressAck:false};
   }
@@ -10793,6 +10865,7 @@ const PA_PROGRESS=(()=>{
     // r3(Codex r2 지적 4): v206은 완료 계획을 저장한 뒤 미전송함·로그를 쓴다. 그 사이 앱이 닫혔다면 완료 계획은 옛 중간 키에만 있다 →
     // 중간 키의 완료 계획도 봉투로 회수하고, 아래 반복에서 중간 로그(sci_mid_mix)로 저장한다. 봉투 id가 같아 이미 보냈거나 넣은 것은 다시 생기지 않는다.
     try{ensureCompletion('science',read(SCIENCE_MID_KEY,{}));}catch(_){issue='storage';}
+    try{if(!sciHints(read(KEYS.science,{})))issue='storage';}catch(_){issue='storage';}   // v216 r4: 이 기기가 본 힌트 표시 가운데 아직 넣지 못한 것
     try{for(const e of outbox())if(e.source==='completion'&&!e.logAck&&e.local_plan){
       const saved=persistSupportLog(e.subject,e.local_plan);if(saved.ok)linkLog(saved.log);
     }}catch(_){issue='storage';}
@@ -10898,16 +10971,98 @@ const PA_PROGRESS=(()=>{
     const c=concept(value,value.evidence_at,value.event_id);if(!c)return false;
     return enqueue({id:'eng_fin'+id.slice(-1)+':'+c.event_id,subject:'english',source:'eng_final',items:[item('concept','english',id,c,c.event_id,c.last_day)],logAck:true,progressAck:false});
   }
-  return {day,mergeConcept,bucket,ingest,promote,doneDays,nextDay,guard,stamp,ensureCompletion,beforeAdvance,applyStart,recover,linkLog,logEvent,beforeCompact,literacy,notice,pull,push,ackProgress,sync,englishFinalRemote,englishFinalHasCue,enqueueEnglishFinal,englishFinalRemoteE2,enqueueEnglishFinalE2,englishFinalRemoteX,enqueueEnglishFinalX};
+  // v216 기말 영어 대화·본문(E3·E6) · 학습 회차: 기기마다 개념 기록 하나(eng_fin-L-<기기 ID>) — 그 기기가 직접 한 것만 담는다(사양 v1.4 §6-1). 서버 무변경(일반 개념 병합 = 키마다 더 새 기록).
+  //  합치기는 받는 쪽(english_final.js L.view)이 한다. 받기 = remote() 스냅샷과 저장하지 못한 조회 응답(held)의 eng_fin-L-* 전부(키마다 더 새 기록) · mine = 이 기기 키.
+  //  (송신 대기는 outbox() — held는 받았지만 저장하지 못한 조회 응답이다.)
+  const LFIN=/^eng_fin-L-[A-Za-z0-9-]{1,80}$/;
+  function englishFinalDeviceId(){return device().device_id;}
+  function englishFinalRemoteL(){
+    const out={};
+    for(const src of [remote(),held]){const E=src?.concepts?.english;if(!obj(E))continue;
+      for(const [id,c] of Object.entries(E)){if(!LFIN.test(id))continue;const m=mergeConcept(out[id],c,'');if(m)out[id]=m;}}
+    let me='';try{me='eng_fin-L-'+device().device_id;}catch(_){}
+    return Object.entries(out).map(([id,c])=>({id,mine:id===me,tokens:c.last_questions.slice(),evidence_at:c.evidence_at}));
+  }
+  function enqueueEnglishFinalL(value){
+    if(PA_RUNTIME.preview)return true;
+    const id='eng_fin-L-'+device().device_id,c=concept(value,value.evidence_at,value.event_id);if(!c)return false;
+    // 이 기기 L 기록은 늘 앞서 보낸 것을 모두 담는다 → 아직 보내지 않은 앞선 L 봉투는 새 봉투로 바꾼다(대기열이 쓰기 수만큼 늘지 않게). 보내는 중이면 그대로 둔다.
+    //  (Codex 11/27) 대기열에 이미 더 새(근거 시각 · 같으면 사건 ID가 뒤) L 봉투가 있으면 앞선 값으로 바꾸지 않는다 — 오래된 탭의 늦은 넣기가 대기열을 되돌리지 않게.
+    if(!pushing){const all=outbox(),key=PA_CURRICULUM+'/'+id,isL=x=>x.source==='eng_final'&&typeof x.id==='string'&&x.id.startsWith('eng_finL:')&&!settled(x)&&x.items?.length===1&&x.items[0].key===key;
+      const newer=v=>!!v&&(v.evidence_at>c.evidence_at||(v.evidence_at===c.evidence_at&&v.event_id>=c.event_id));
+      if(all.some(x=>isL(x)&&newer(x.items[0].value)))return true;
+      const keep=all.filter(x=>!isL(x));
+      if(keep.length!==all.length&&!store(OUTBOX,keep))return false;}
+    return enqueue({id:c.event_id,subject:'english',source:'eng_final',items:[item('concept','english',id,c,c.event_id,c.last_day)],logAck:true,progressAck:false});
+  }
+  // ── v216 B2b-2b r3 · r4(STEP397 · STEP398 · README B §27 · §28): 과학 — 끝나지 않은 채 닫는 회차의 답(retireScience) · 힌트를 본 표시(sciHints) · 그날 마친 회차 수(sciRounds) ──
+  //  retireScience(state, 계획): 답한 개념마다 **그 개념을 실제로 답한 시각**(그 회차의 그 개념 답 가운데 가장 늦은 answered_at)을 근거 시각으로 보낸다 — 그 뒤 다른 기기가 같은 개념을 풀었으면 그쪽이 더 새 기록이다.
+  //   (r3은 회차의 마지막 답 시각 하나를 모든 개념에 붙여, 먼저 답한 개념이 그 사이 다른 기기의 더 새 답을 덮었다 — Codex 11/30 2차 ①.)
+  //   답 시각이 없는 답(v215가 만든 회차)은 답한 날 0시(이 기기 옛 기록과 같은 관례 — 날짜 정밀도). 이 답은 이 기기의 그 개념 기록(evidence_at) 위에 쌓인 것이라, 기기 시계가 어긋나 답 시각이 그보다
+  //   앞서면 그 바로 뒤(+1ms)로 둔다. 기록 내용은 그대로 보낸다 — 옛 근거 시각(2000-01-01)으로 last_questions만 보내던 길은 없앴다(서버에 그 개념 행이 없으면 '미도입'으로 저장됐다).
+  //   state의 개념 근거를 함께 고친다(부르는 쪽이 저장).
+  //  stamp(완료)도 같은 시각을 쓴다(build_v216.py 'index 완료 근거 시각') — 완료 시각 하나를 그 회차의 모든 개념에 붙이면, 먼저 답해 두고 한참 뒤에 마친 회차가 그 사이 다른 기기의 더 새 답을 덮는다.
+  //  sciHints(state): 이 기기가 본 힌트 표시(state.__hints — 'r:h:<날짜>:<문항>')마다 봉투 하나. 힌트 전용 기록(SCI_HINT) 한 자리에 그 토큰 하나만 보낸다(서버 · 받는 기기의 합치기는 'r:'을 합집합).
+  //   개념 기록에 얹지 않으므로 그 개념 기록이 아직 없는 문항(첫 복습 문항 · 새 개념)의 힌트도 가고, 개념 기록의 다른 칸을 건드리지 않는다. 받았거나 이미 넣은 것은 enqueue가 거른다 —
+  //   recover(동기화마다)가 다시 불러, 미전송함 쓰기가 한 번 실패해도 다음 동기화에서 들어간다. 전용 기록의 날짜 칸은 고정 옛 날짜다(오늘 완료 판정 guard · 오늘 낸 문항 todayOf가 읽지 않게).
+  //  sciRounds(날짜): 받은 기록 · 미전송함에서 그날 마친 과학 회차 수(완료 사건 수 — 다른 기기 것 포함). 서버 GAS v26은 그대로다.
+  const SCI_HINT='sci_fin-hint',SCI_HINT_DAY='2000-01-01',SCI_HINT_TOK=/^r:h:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_.-]+$/;
+  // 그 계획에서 기말 과학 개념 k를 실제로 답한 시각(가장 늦은 것 · ISO) — 답 시각이 하나도 없으면 null(dayFallback이면 답한 날 0시). v = 답이 쌓인 이 기기의 그 개념 기록(시계가 어긋나면 그 근거 바로 뒤).
+  function sciAnsweredAt(p,k,v,dayFallback){
+    if(!sciFin(k))return null;
+    let t=NaN;
+    for(const a of p.answers||[])if(a.support_concept===k){
+      const x=iso(a.answered_at)?Date.parse(a.answered_at):dayFallback&&date(a.answer_date)?Date.parse(a.answer_date+'T00:00:00+09:00'):NaN;
+      if(Number.isFinite(x)&&!(t>=x))t=x;}
+    if(!Number.isFinite(t))return null;
+    let x=Math.max(t,(obj(v)&&iso(v.evidence_at)?Date.parse(v.evidence_at):-Infinity)+1);
+    // r5(STEP399 · Codex 11/30 3차 ②): 추가 회차의 답은 시작한 날의 학습이다(JH v1.16) — 근거 시각이 그 학습일의 끝(23:59:59.999)을 넘지 않게 한다.
+    //  자정을 넘겨 답한 실제 시각을 근거로 쓰면 학습일은 전날인데 근거는 오늘이라, 다른 기기가 오늘 푼 기록(학습일 = 오늘)을 '더 새 기록'으로 덮어 오늘 완료 판정 · 오늘의 복습일을 전날로 되돌렸다.
+    //  실제 답한 시각은 답(answered_at)과 결과 행(문항별 상세 at=)에 그대로 남는다. 닫는 길 · 완료 길이 이 함수를 함께 쓴다.
+    if(p.extra&&date(p.base_day))x=Math.min(x,Date.parse(p.base_day+'T00:00:00+09:00')+86400000-1);
+    return new Date(x).toISOString();
+  }
+  function retireScience(state,p){
+    const ev=`${PA_CURRICULUM}:science:${p.id}:retired`,items=[];
+    for(const k of union([],(p.answers||[]).map(a=>a.support_concept).filter(Boolean))){const v=state[k];if(!obj(v))continue;
+      const stampAt=sciAnsweredAt(p,k,v,true);if(!stampAt)continue;
+      const c=concept(v,stampAt,ev);if(!c)continue;
+      v.evidence_at=stampAt;v.event_id=ev;
+      items.push(item('concept','science',k,c,ev,c.last_day));}
+    if(!items.length)return true;
+    try{return enqueue({id:'retired:science:'+p.id,subject:'science',source:'retired',items,local_plan:copy(p),logAck:true,progressAck:false});}catch(_){issue='storage';return false;}
+  }
+  function sciHints(state){
+    if(PA_RUNTIME.preview)return true;
+    const toks=(Array.isArray(state?.__hints)?state.__hints:[]).filter(t=>typeof t==='string'&&SCI_HINT_TOK.test(t));
+    if(!toks.length)return true;
+    let ok=true;
+    try{const got=new Set(receipts().ids),queued=new Set(outbox().map(e=>e.id));
+      for(const tok of toks){
+      const ev='sci_hint:'+tok.slice(4);if(got.has(ev)||queued.has(ev))continue;   // 받았거나 이미 넣음
+      const c=concept({last_day:SCI_HINT_DAY,due:SCI_HINT_DAY,last_ok:false,introduced:false,error_days:0,last_status:'unknown',last_questions:[tok],independent_days:[]},new Date().toISOString(),ev);
+      // r5(Codex 11/30 3차 ①): 학습일마다 한 기록(SCI_HINT-<날짜>) — 한 기록에 계속 쌓으면('r:'은 서버에서 합집합이라 줄지 않는다) 목록 상한 512개를 넘은 뒤부터 서버가 그 행을 읽지 못해
+      //  모든 과목의 진도 전송이 retry로 막혔다. 하루치 힌트 표시는 문항 수를 넘지 못한다. 서버는 그대로다.
+      if(!c||!enqueue({id:ev,subject:'science',source:'sci_hint',items:[item('concept','science',SCI_HINT+'-'+tok.slice(4,14),c,ev,c.last_day)],logAck:true,progressAck:false}))ok=false;
+    }}catch(_){issue='storage';ok=false;}
+    return ok;
+  }
+  function sciRounds(d,ids){
+    const ev=new Set((Array.isArray(ids)?ids:[]).map(id=>`${PA_CURRICULUM}:science:${id}`));   // r5: 이 기기의 그날 회차(완료 사건 ID와 같은 모양) — 받은 기록 · 미전송함과 합집합으로 한 번씩만 센다
+    try{const b=remote()?.completion_days?.science?.[d];if(validBucket(b))b.events.forEach(x=>ev.add(x));}catch(_){}
+    try{for(const e of outbox())if(e.subject==='science')for(const i of e.items||[])if(i.kind==='completion_day'&&i.study_day===d)(i.value?.events||[]).forEach(x=>ev.add(x));}catch(_){}
+    return ev.size;
+  }
+  return {day,mergeConcept,bucket,ingest,promote,doneDays,nextDay,guard,stamp,ensureCompletion,beforeAdvance,applyStart,recover,linkLog,logEvent,beforeCompact,literacy,notice,pull,push,ackProgress,sync,englishFinalRemote,englishFinalHasCue,enqueueEnglishFinal,englishFinalRemoteE2,enqueueEnglishFinalE2,englishFinalRemoteX,enqueueEnglishFinalX,englishFinalDeviceId,englishFinalRemoteL,enqueueEnglishFinalL,retireScience,sciHints,sciRounds};
 })();
 
 // PROGRESS_CORE_END
 </script>
 <script src="science_support.js?v=194"></script>
     <script src="english_exam.js?v=197"></script>
-    <script src="science_final.js?v=207"></script>
-    <script src="english_final.js?v=215"></script>
-    <script src="exam_support.js?v=213"></script>
+    <script src="science_final.js?v=216"></script>
+    <script src="english_final.js?v=216"></script>
+    <script src="exam_support.js?v=216"></script>
     <script src="exam_home.js?v=198"></script>
 </body>
 </html>
