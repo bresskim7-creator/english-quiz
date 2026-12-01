@@ -1527,7 +1527,11 @@ const PA_ENGLISH_FINAL=(()=>{
   const TA2='<textarea class="e1-write" placeholder="여기에 영어 문장을 써요" autocapitalize="sentences" autocomplete="off" spellcheck="false"></textarea>';
   const LEAD10=S2[WS].prompt;   // 발문(원고 부록 A writeC prompt — HTML 기호 없음, build가 확인)
   function persist2(){rollDay();stamp2();const ok=save();if(ok)share();return ok;}
-  function keep2(f,show){if(persist2())return show();hold(f.body);f.main('다시 저장',true,show);}
+  function keep2(f,show,grade){
+    const ready=()=>{if(typeof grade==='boolean')gradeSound(grade);return show();};
+    if(persist2())return ready();
+    hold(f.body);f.main('다시 저장',true,ready);
+  }
   // 도움 있는 배열(A층·연습). persist면 결과·오답 수를 저장한 뒤에만 안내(A층 T5). 연습은 E1처럼 저장만 해 둔다.
   function helped2(f,sent,o,finish){
     let w=o.w||0;const tips=sent.hh||helpTexts(sent);
@@ -1536,11 +1540,11 @@ const PA_ENGLISH_FINAL=(()=>{
         if(o.pre&&sync2()&&o.pre(ok,a))return;   // r5: 결과를 확정하기 전에 이 기기가 받은 기록과 합침(T5) — 다른 기기 결과가 있으면 그 기록 화면으로
         if(ok){o.onRight&&o.onRight(w);a.lock();
           const show=()=>{a.note(w===0&&o.soloText&&(!o.isSolo||o.isSolo())?o.soloText:'맞아요.','ok');f.main('다음',true,()=>finish(w===0?'ok':'help',w));};   // r5: 받은 첫 오답이 있으면 '혼자'라고 하지 않음
-          return o.persist?keep2(f,show):(save(),show());}
+          return o.persist?keep2(f,show,true):showPracticeGrade(true,show);}
         w++;cur.w=w;o.onWrong&&o.onWrong(w);
         const show=()=>{if(w>=3){a.color(true);a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}a.unlock();a.reset();a.color(true);a.note(tips[w-1]);};
-        if(o.persist){a.lock();return keep2(f,show);}
-        save();show();},
+        if(o.persist){a.lock();return keep2(f,show,false);}
+        showPracticeGrade(false,show);},
       onFollowed:()=>{a.note(o.failText||'괜찮아요. 다음에 다시 혼자 해 봐요.','info');f.main('다음',true,()=>finish('fail',w));}});
     if(w>=3){a.color(true);a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');}else if(w>0)a.note(tips[Math.min(w,2)-1]);
     return a;
@@ -1553,8 +1557,9 @@ const PA_ENGLISH_FINAL=(()=>{
   function once2(f,sent,o){
     const a=arrange(f,{chunks:sent.en,mix:sent.mix,onFollowed:o.onFollowed,onCheck:ok=>{
       a.lock();if(!H.st.res[o.key]&&sync2()&&o.pre&&o.pre(ok,a))return;
+      const fresh=!H.st.res[o.key];
       fixMine(o.key,ok?o.good:o.bad);
-      keep2(f,()=>{if(H.st.res[o.key]===o.good){a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onBad(a);});}});
+      keep2(f,()=>{if(H.st.res[o.key]===o.good){a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onBad(a);},fresh?ok:undefined);}});
     return a;
   }
   const R2={};
@@ -1574,8 +1579,8 @@ const PA_ENGLISH_FINAL=(()=>{
     const draw=()=>{t.innerHTML=opts.map((o,i)=>`<button type="button" class="e1-tile" data-i="${i}" ${w>=1&&i!==ai?'disabled':''}>${esc(o)}</button>`).join('');
       t.querySelectorAll('button').forEach(x=>x.onclick=()=>gate(()=>pick(+x.dataset.i),f.body));};
     const pick=i=>{
-      if(i===ai){sent.querySelector('.e1-blank').textContent=b.answer;t.innerHTML='';note(f,fb,b.ok,'ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
-      w++;cur.w=w;save();note(f,fb,b.fb[opts[i]]);draw();};
+      if(i===ai){if(w===0)gradeSound(true);sent.querySelector('.e1-blank').textContent=b.answer;t.innerHTML='';note(f,fb,b.ok,'ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
+      w++;cur.w=w;save();gradeSound(false);note(f,fb,b.fb[opts[i]]);draw();};
     draw();f.main('다음',false);
     if(w>=1)note(f,fb,b.fb[opts[wi]]);
   };
@@ -1611,10 +1616,10 @@ const PA_ENGLISH_FINAL=(()=>{
       pre:(ok,a)=>{
         if(H.st.res[s.id]){keep2(f,()=>R2.arrange(s,done));return true;}
         if(!seen2(H.st,s.id))return false;
-        if(!ok){cur.w=1;keep2(f,()=>R2.arrange(s,done));return true;}
+        if(!ok){cur.w=1;keep2(f,()=>R2.arrange(s,done),false);return true;}
         keep2(f,()=>{document.querySelector('.header-title').textContent='영어 · 본 적 있는 문장';const c=f.body.querySelector('.e1-count');if(c)c.textContent='';
           const l=f.body.querySelector('.e1-lead');if(l)l.textContent='전에 한 번 본 문장이에요. 순서대로 놓아 봐요.';   // 연습 화면과 같은 제목·안내
-          a.note('맞아요.','ok');f.main('다음',true,()=>done({code:'ok',w:0}));});return true;}});
+          a.note('맞아요.','ok');f.main('다음',true,()=>done({code:'ok',w:0}));},true);return true;}});
   };
   // T6 다른 날 혼자(B층): T5와 같은 화면, 도움 문구 없이 한 번. 틀리면 따라 놓기 → 시연 → 도움 있는 배열(연습). E1 S6 규칙 그대로.
   R2.check=(s,done)=>{
@@ -1644,8 +1649,8 @@ const PA_ENGLISH_FINAL=(()=>{
         f.main('다음',true,()=>done({code,w,write:res}));};
       const again=()=>{ta.readOnly=false;note(f,fb,sent.wfb1);f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
-        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(H.st)},()=>shut(cur.wres));   // 후속 r4: 결과와 그 화면을 연 날을 함께
-        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(H.st)}:{w2:n,wtx:v},()=>{w2=n;if(n>=2)shut('fail');else again();});};
+        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(H.st)},()=>{gradeSound(true);shut(cur.wres);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
+        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(H.st)}:{w2:n,wtx:v},()=>{gradeSound(false);w2=n;if(n>=2)shut('fail');else again();});};
       ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
       if(cur.wres)shut(cur.wres);else if(w2>0){ta.value=cur.wtx||'';again();}
     };
@@ -1703,12 +1708,12 @@ const PA_ENGLISH_FINAL=(()=>{
           if(o.stage&&H.st.res[key]===bad&&H.st.res[o.stage+'w3']){ta.readOnly=true;return keep2(f,answer);}                        // 이미 정답 공개 → 정답 확인
           if(help&&H.st.res[key]===bad&&H.st.res[help]==='h-ok'){ta.readOnly=true;cur.solved=true;if(!ok)ta.value=c.answer;return keep2(f,right);}}}   // 이미 고쳐 맞힘
       const first=!!key&&!H.st.res[key];
-      if(ok){ta.readOnly=true;cur.solved=true;if(first)fixMine(key,good);else if(help&&key&&H.st.res[key]===bad&&!(o.stage&&H.st.res[o.stage+'w3']))fix(H.st,help,'h-ok');return (first||help||synced)?keep2(f,right):(save(),right());}
+      if(ok){ta.readOnly=true;cur.solved=true;if(first)fixMine(key,good);else if(help&&key&&H.st.res[key]===bad&&!(o.stage&&H.st.res[o.stage+'w3']))fix(H.st,help,'h-ok');return (first||help||synced)?keep2(f,right,true):showPracticeGrade(true,right);}
       w++;cur.w=w;cur.ws=w;
-      if(first){fixMine(key,bad);if(o.sched)schedule(H.st,o.sched,today);ta.readOnly=true;return keep2(f,w>=3?answer:tip);}   // 첫 답(C ✗·B ✗)과 재확인 예약은 저장 확인 뒤에만 안내
-      if(o.stage&&key&&H.st.res[key]===bad){if(w>=2)fix(H.st,o.stage+'w2','w-2');if(w>=3)fix(H.st,o.stage+'w3','w-3');ta.readOnly=true;return keep2(f,w>=3?answer:tip);}
-      if(synced){ta.readOnly=true;return keep2(f,w>=3?answer:tip);}
-      save();if(w>=3)answer();else tip();};
+      if(first){fixMine(key,bad);if(o.sched)schedule(H.st,o.sched,today);ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}   // 첫 답(C ✗·B ✗)과 재확인 예약은 저장 확인 뒤에만 안내
+      if(o.stage&&key&&H.st.res[key]===bad){if(w>=2)fix(H.st,o.stage+'w2','w-2');if(w>=3)fix(H.st,o.stage+'w3','w-3');ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}
+      if(synced){ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}
+      showPracticeGrade(false,w>=3?answer:tip);};
     ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
     const last=(cur.typed||[]).slice(-1)[0];
     if(solved){ta.value=okTyped()||c.answer;right();}   // 맞힌 뒤 재개: 채점을 통과한 이 기기 문장, 없으면(다른 기기에서 맞힘) 정답 예문 — 잠긴 칸·'다음'
@@ -1762,7 +1767,7 @@ const PA_ENGLISH_FINAL=(()=>{
     box.querySelectorAll('button').forEach(b=>b.onclick=()=>gate(()=>{
       if(H.st.res[q.key])return;const i=+b.dataset.i;cur.sel={...(cur.sel||{}),[q.key]:i+1};
       fix(H.st,q.key,'p-'+(i===q.ans?'ok':'fail'));if(q.mine)q.mine(i===q.ans);box.querySelectorAll('button').forEach(x=>x.disabled=true);
-      keep2(f,()=>show(i));},f.body));
+      keep2(f,()=>show(i),i===q.ans);},f.body));
     f.main('다음',false);
   }
   let QS0=null;const QS=()=>QS0||(QS0=Object.fromEntries(Object.entries(CHK).map(([sid,ks])=>[sid,ks.map((k,i)=>qOf(k,C.Q[k],(i+1)+'/'+ks.length))])));   // 처음 열 때 만듦(esc는 공장 뒤에 정의)
@@ -1809,7 +1814,7 @@ const PA_ENGLISH_FINAL=(()=>{
             if(ok){const t=f.body.querySelector('.e1-tiles');if(t){t.hidden=true;t.style.display='none';}   // 정답 저장 뒤 타일판 숨김 — 시험처럼 ① 화면만. hidden만으로는 CSS(display:flex)에 져서 보였다(v213 E2 T14 ①과 같은 증상) → style.display도
               const n=a.note(cur.r.d==='ok'?e.okFirst:e.okHelp,'ok');f.main('다음',true,toB);reveal(n);return;}
             if(w>=3){a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}
-            a.unlock();a.reset();a.note(TIPS[cur.t|0]);});},
+            a.unlock();a.reset();a.note(TIPS[cur.t|0]);},ok);},
         onFollowed:()=>{cur.r.d='fail';cur.r.dw=w;fix(H.st,XA+'f','f-ok');keep2(f,toB);}});
       if(w>=3){formula();a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');}else if(w>0){formula();if(cur.t!==undefined)a.note(TIPS[cur.t]);}
     };
@@ -2519,6 +2524,11 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
   }
   function holdHere(){const b=document.querySelector('#e1-page .e1-body');if(b)hold(b);}
   function note(f,el,text,kind,html){if(!el){el=f.add('<p class="e1-note"></p>');}el.className='e1-note'+(kind?' '+kind:'');el.hidden=false;if(html)el.innerHTML=html;else el.textContent=text;return el;}
+  // Play the existing quiz tone only for feedback on this learner's submission.
+  function gradeSound(ok){
+    if(typeof playSound==='function')playSound(ok?'correct':'incorrect');
+  }
+  function showPracticeGrade(ok,show){save();gradeSound(ok);return show();}
   const verbQ=s=>/heard/.test(s.en[1])?'들었나요':'봤나요';
   const helpTexts=s=>s.h2?[`누가 ${s.h2}? '${s.ko4[0]}'부터 찾아봐요.`,`다음은 '${s.ko4[1]}'(${s.en[1]}). 그다음 그 일을 할 사람, 그다음 to + 할 일.`]:[`누가 ${verbQ(s)}? '${s.ko4[0]}'부터 찾아봐요.`,`다음은 '${s.ko4[1]}'(${s.en[1]}). 그다음 누구를, 그다음 뭐 하는 걸.`];
   // 덩어리(또는 단어) 배열. opts: chunks, mix, roles, colored, meanings, words, ask, onCheck(correct,order), onAsk
@@ -2566,7 +2576,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     f.add('<p class="e1-lead">먼저 한 문장만 맞춰 볼까요? 틀려도 괜찮아요. 오늘 어디서 시작할지 정하는 거예요.</p>');
     f.add(`<p class="e1-ko">${esc(d.ko)}</p>`);
     let a;
-    const finish=probe=>{a.lock();a.note('맞아요! 이제 시작해요.','ok');f.main('다음',true,()=>done({probe,stage}));};
+    const finish=probe=>{gradeSound(true);a.lock();a.note('맞아요! 이제 시작해요.','ok');f.main('다음',true,()=>done({probe,stage}));};
     const step=()=>{stage++;cur.stage=stage;save();a.reset();
       if(stage===1){a.mean(true);a.note('단어 뜻을 열어 둘게요. 다시 놓아 봐요.');}
       else if(stage===2){a.note('',null,`이 순서로 놓아 봐요.<div class="e1-path"><span>누가</span><span>→</span><span>들었어요</span><span>→</span><span>누구를</span><span>→</span><span>무엇을 하고 있던 걸</span></div>`);}
@@ -2628,8 +2638,8 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     const draw=()=>{t.innerHTML=opts.map((o,i)=>`<button type="button" class="e1-tile" data-i="${i}" ${w>=2&&i!==0?'disabled':''}>${esc(o)}</button>`).join('');
       t.querySelectorAll('button').forEach(b=>b.onclick=()=>gate(()=>pick(+b.dataset.i),f.body));};   // r5: 고르기도 관문
     const pick=i=>{
-      if(i===0){sent.querySelector('.e1-blank').textContent='my brother';t.innerHTML='';note(f,fb,"맞아요. saw 다음은 '누구를'이에요.",'ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
-      w++;cur.w=w;save();
+      if(i===0){if(w<2)gradeSound(true);sent.querySelector('.e1-blank').textContent='my brother';t.innerHTML='';note(f,fb,"맞아요. saw 다음은 '누구를'이에요.",'ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
+      w++;cur.w=w;save();gradeSound(false);
       if(w>=2)note(f,fb,'my brother예요. 눌러서 놓아 봐요.');
       else note(f,fb,i===1?"saw 바로 다음은 '누구를'이에요. 남동생을 봤죠? 남동생은 영어로 뭐죠?":"'봤어요(saw)'는 벌써 있어요. 누구를 봤는지 찾아요.");
       draw();};
@@ -2641,8 +2651,8 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     let w=o.w||0;const tips=helpTexts(sent);
     const a=arrange(f,{chunks:sent.en,mix:sent.mix,roles:ROLE,colored:w>0||o.colored,
       onCheck:ok=>{
-        if(ok){a.lock();o.onRight&&o.onRight(w);a.note(w===0&&o.soloText?o.soloText:'맞아요.','ok');f.main('다음',true,()=>finish(w===0?'ok':'help',w));return;}
-        w++;o.onWrong&&o.onWrong(w);
+        if(ok){a.lock();o.onRight&&o.onRight(w);gradeSound(true);a.note(w===0&&o.soloText?o.soloText:'맞아요.','ok');f.main('다음',true,()=>finish(w===0?'ok':'help',w));return;}
+        w++;o.onWrong&&o.onWrong(w);gradeSound(false);
         if(w>=3){o.onFail&&o.onFail();a.color(true);a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}
         a.reset();a.color(true);a.note(tips[w-1]);},
       onFollowed:()=>{a.note(o.failText||'괜찮아요. 다음에 다시 혼자 해 봐요.','info');f.main('다음',true,()=>finish('fail',w));}});
@@ -2651,7 +2661,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
   }
   // 도움 없는 한 번(B·C 첫 시도): 맞으면 ok, 틀리면 그 자리에서 결과를 고정하고 onWrong으로 넘긴다.
   function onceArrange(f,sent,o){
-    const a=arrange(f,{chunks:sent.en,mix:sent.mix,onFollowed:o.onFollowed,onCheck:ok=>{a.lock();if(ok){o.onRight&&o.onRight();a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onWrong(a);}});
+    const a=arrange(f,{chunks:sent.en,mix:sent.mix,onFollowed:o.onFollowed,onCheck:ok=>{a.lock();if(ok){o.onRight&&o.onRight();a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onWrong(a);gradeSound(ok);}});
     return a;
   }
   // 이미 기록된 결과: 맞힌 뒤 '다음'을 누르기 전에 나갔거나 다른 기기에서 마친 화면 — 다시 풀게 하지 않고 정답만 보여 준다.
@@ -2717,8 +2727,8 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
         f.main('다음',true,()=>done({code,w,write:res}));};
       const again=()=>{ta.readOnly=false;note(f,fb,`덩어리 순서대로 써 봐요: 누가 → ${sent.ko4[1]} → 누구를 → 뭐 하는 걸.`);f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
-        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st)},()=>shut(cur.wres));   // 후속 r4: 결과와 그 화면을 연 날을 함께
-        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st)}:{w2:n,wtx:v},()=>{w2=n;if(n>=2)shut('fail');else again();});};
+        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st)},()=>{gradeSound(true);shut(cur.wres);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
+        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st)}:{w2:n,wtx:v},()=>{gradeSound(false);w2=n;if(n>=2)shut('fail');else again();});};
       ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
       // 후속 r2(Codex r1 경우 2): v214는 쓰기 결과를 저장하지 않고 오답 수(cur.w2)만 남겼다 — 두 번 틀려 정답을 본 채(w2>=2) 업데이트되면 정답 공개로 복원
       //  (쓰기 결과 fail · 입력 문구는 v214가 남기지 않아 빈 칸). 첫 오답 한 번(w2=1)이면 다시 제출.
@@ -2739,8 +2749,8 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     const show=()=>{ta.readOnly=true;note(f,fb,'정답은 이래요: '+c.answer+' (cry를 써도 맞아요.)','info');f.main('다음',true,()=>onDone(false,w,ta.value));};
     const submit=()=>{
       const typed=ta.value,ok=gradeWrite(c.accept,typed);cur.typed=(cur.typed||[]).concat([typed.slice(0,120)]);
-      if(ok){ta.classList.add('ok');ta.readOnly=true;note(f,fb,'맞았어요! cry와 crying 둘 다 정답이에요. At night를 앞에 써도 돼요.','ok');f.main('다음',true,()=>onDone(true,w,typed));save();onRight&&onRight(w);return;}
-      w++;cur.w=w;once&&once();save();
+      if(ok){ta.classList.add('ok');ta.readOnly=true;note(f,fb,'맞았어요! cry와 crying 둘 다 정답이에요. At night를 앞에 써도 돼요.','ok');f.main('다음',true,()=>onDone(true,w,typed));save();onRight&&onRight(w);gradeSound(true);return;}
+      w++;cur.w=w;once&&once();save();gradeSound(false);
       if(w>=3||(once&&!onDone.retry))return show();
       note(f,fb,w===1?'누가 들었는지 찾아보세요.':'hear를 과거로 바꿔 보세요.');f.main('다시 제출',true,submit);};
     ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
@@ -2881,11 +2891,12 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
             // gate(): persist first, then settle any overnight change.
             a.lock();hold(f.body);
             f.main('다시 저장',true,()=>{
-              if(ok)correctFeedback();else A();
+              gradeSound(ok);if(ok)correctFeedback();else A();
             });
             return;
           }
           share();
+          gradeSound(ok);
           if(ok){correctFeedback();return;}
           if(w>=3){a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}
           a.reset();a.note(tip(w));
@@ -2901,10 +2912,10 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       const toC=()=>subStep({phase:'c',w:0},C);   // r5: ③으로 넘어가는 저장 확인
       // r5: ② 결과는 채점한 순간 기록·저장·전송 대기열에('다음' 전에 꺼져도 다른 기기에서 그대로 — Codex 착수 검토)
       const submit=()=>{const ok=norm(inp.value)==='playing';
-        if(ok){inp.readOnly=true;fixNow('S9b','p-'+(w===0?'ok':'help'));note(f,fb,'맞아요. 하고 있던 행동은 playing.','ok');f.main('다음',true,toC);return;}
+        if(ok){inp.readOnly=true;fixNow('S9b','p-'+(w===0?'ok':'help'));gradeSound(true);note(f,fb,'맞아요. 하고 있던 행동은 playing.','ok');f.main('다음',true,toC);return;}
         w++;cur.w=w;
-        if(w>=2){inp.readOnly=true;fixNow('S9b','p-fail');note(f,fb,'정답은 playing이에요.','info');f.main('다음',true,toC);return;}
-        save();note(f,fb,'이번 문제에서는 play를 playing으로 바꿔 보세요.');f.main('다시 확인',true,submit);};
+        if(w>=2){inp.readOnly=true;fixNow('S9b','p-fail');gradeSound(false);note(f,fb,'정답은 playing이에요.','info');f.main('다음',true,toC);return;}
+        save();gradeSound(false);note(f,fb,'이번 문제에서는 play를 playing으로 바꿔 보세요.');f.main('다시 확인',true,submit);};
       inp.oninput=()=>f.enable(!!inp.value.trim()&&!inp.readOnly);f.main('확인',false,submit);
     };
     const pv=k=>/^p-(ok|help|fail)$/.test(st.res[k]||'')?st.res[k].slice(2):undefined;
@@ -2921,7 +2932,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       const was=pv('S9c');if(was)return show(was==='ok'?3:cur.r.sel?cur.r.sel-1:-1);
       // r5: 보기 탭도 관문(저장 확인 → 날짜 배정)을 거친다. 날짜가 바뀌었으면 고른 답은 처리하지 않고 S9를 전날로 마감 → 새 화면.
       box.querySelectorAll('button').forEach(b=>b.onclick=()=>gate(()=>{
-        if(pv('S9c'))return;const i=+b.dataset.i;cur.r.c=i===3?'ok':'fail';cur.r.sel=i+1;fixNow('S9c','p-'+cur.r.c);show(i);},f.body));
+        if(pv('S9c'))return;const i=+b.dataset.i;cur.r.c=i===3?'ok':'fail';cur.r.sel=i+1;fixNow('S9c','p-'+cur.r.c);gradeSound(i===3);show(i);},f.body));
       f.main('다음',false);
     };
     // ①을 이미 기록했으면(이 기기에서 맞힌 뒤 나갔거나 다른 기기에서 ①을 마침) ②부터. ①을 따라 놓는 중이면 그 화면을 이어 간다. r5: ②를 기록했으면 ③부터.
@@ -2937,7 +2948,11 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
   const TA2='<textarea class="e1-write" placeholder="여기에 영어 문장을 써요" autocapitalize="sentences" autocomplete="off" spellcheck="false"></textarea>';
   const LEAD10='네 덩어리를 나누지 말고, 낱말 하나만 더해 지난 일을 한 문장으로 쓰세요. 필요하면 낱말의 모양을 바꿔도 돼요.';
   function persist2(){rollDay();stamp2();const ok=save();if(ok)share();return ok;}
-  function keep2(f,show){if(persist2())return show();hold(f.body);f.main('다시 저장',true,show);}
+  function keep2(f,show,correct){
+    const display=()=>{if(typeof correct==='boolean')gradeSound(correct);return show();};
+    if(persist2())return display();
+    hold(f.body);f.main('다시 저장',true,display);
+  }
   // 해설·안내가 아래 버튼에 가리면 버튼 위로 보이게(원고 v1.3 — 글자·터치 크기는 그대로, 본문만 스크롤).
   function reveal(el){try{const foot=document.querySelector('#e1-page .e1-foot');if(!foot||!el)return;const fr=foot.getBoundingClientRect(),r=el.getBoundingClientRect();
     if(r.bottom>fr.top-4||r.top<0){el.style.scrollMarginBottom=Math.ceil(fr.height+12)+'px';el.style.scrollMarginTop='12px';el.scrollIntoView({block:'nearest'});}}catch(_){}}
@@ -2949,11 +2964,11 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
         if(o.pre&&sync2()&&o.pre(ok,a))return;   // r5: 결과를 확정하기 전에 이 기기가 받은 기록과 합침(T5) — 다른 기기 결과가 있으면 그 기록 화면으로
         if(ok){o.onRight&&o.onRight(w);a.lock();
           const show=()=>{a.note(w===0&&o.soloText&&(!o.isSolo||o.isSolo())?o.soloText:'맞아요.','ok');f.main('다음',true,()=>finish(w===0?'ok':'help',w));};   // r5: 받은 첫 오답이 있으면 '혼자'라고 하지 않음
-          return o.persist?keep2(f,show):(save(),show());}
+          return o.persist?keep2(f,show,true):showPracticeGrade(true,show);}
         w++;cur.w=w;o.onWrong&&o.onWrong(w);
         const show=()=>{if(w>=3){a.color(true);a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}a.unlock();a.reset();a.color(true);a.note(tips[w-1]);};
-        if(o.persist){a.lock();return keep2(f,show);}
-        save();show();},
+        if(o.persist){a.lock();return keep2(f,show,false);}
+        showPracticeGrade(false,show);},
       onFollowed:()=>{a.note(o.failText||'괜찮아요. 다음에 다시 혼자 해 봐요.','info');f.main('다음',true,()=>finish('fail',w));}});
     if(w>=3){a.color(true);a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');}else if(w>0)a.note(tips[Math.min(w,2)-1]);
     return a;
@@ -2966,8 +2981,9 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
   function once2(f,sent,o){
     const a=arrange(f,{chunks:sent.en,mix:sent.mix,onFollowed:o.onFollowed,onCheck:ok=>{
       a.lock();if(!st2.res[o.key]&&sync2()&&o.pre&&o.pre(ok,a))return;
+      const fresh=!st2.res[o.key];
       fixMine(o.key,ok?o.good:o.bad);
-      keep2(f,()=>{if(st2.res[o.key]===o.good){a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onBad(a);});}});
+      keep2(f,()=>{if(st2.res[o.key]===o.good){a.note(o.okText,'ok');f.main('다음',true,()=>o.onOk());}else o.onBad(a);},fresh?ok:undefined);}});
     return a;
   }
   const R2={};
@@ -2987,11 +3003,11 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     const draw=()=>{t.innerHTML=opts.map((o,i)=>`<button type="button" class="e1-tile" data-i="${i}" ${w>=2&&i!==1?'disabled':''}>${esc(o)}</button>`).join('');
       t.querySelectorAll('button').forEach(b=>b.onclick=()=>gate(()=>pick(+b.dataset.i),f.body));};
     const pick=i=>{
-      if(i===1){sent.querySelector('.e1-blank').textContent='to delete';t.innerHTML='';note(f,fb,'맞아요. 남동생이 원한 일은 사람 뒤에 to + 할 일로 써요.','ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
+      if(i===1){if(w<2)gradeSound(true);sent.querySelector('.e1-blank').textContent='to delete';t.innerHTML='';note(f,fb,'맞아요. 남동생이 원한 일은 사람 뒤에 to + 할 일로 써요.','ok');f.main('다음',true,()=>done({memo:w===0?'solo':'help'+Math.min(w,2)}));return;}
       w++;cur.w=w;save();
       if(w>=2)note(f,fb,'to delete예요. 눌러서 놓아 봐요.');
       else note(f,fb,i===0?'앞에서 -ing는 보고 들은 일이 한창일 때 썼어요. 이 문장에서 남동생이 원한 건 내가 사진을 지우는 일이에요. 교과서에서는 to delete라고 썼어요.':'할 일 앞에 붙는 말이 빠졌어요. 남동생이 원한 일은 교과서에서 to + 할 일로 썼어요.');
-      draw();};
+      draw();gradeSound(false);};
     draw();f.main('다음',false);
     if(w>=2)note(f,fb,'to delete예요. 눌러서 놓아 봐요.');
   };
@@ -3027,10 +3043,10 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       pre:(ok,a)=>{
         if(st2.res[s.id]){keep2(f,()=>R2.arrange(s,done));return true;}
         if(!seen2(st2,s.id))return false;
-        if(!ok){cur.w=1;keep2(f,()=>R2.arrange(s,done));return true;}
+        if(!ok){cur.w=1;keep2(f,()=>R2.arrange(s,done),false);return true;}
         keep2(f,()=>{document.querySelector('.header-title').textContent='영어 · 본 적 있는 문장';const c=f.body.querySelector('.e1-count');if(c)c.textContent='';
           const l=f.body.querySelector('.e1-lead');if(l)l.textContent='전에 한 번 본 문장이에요. 순서대로 놓아 봐요.';   // 연습 화면과 같은 제목·안내
-          a.note('맞아요.','ok');f.main('다음',true,()=>done({code:'ok',w:0}));});return true;}});
+          a.note('맞아요.','ok');f.main('다음',true,()=>done({code:'ok',w:0}));},true);return true;}});
   };
   // T6 다른 날 혼자(B층): T5와 같은 화면, 도움 문구 없이 한 번. 틀리면 따라 놓기 → 시연 → 도움 있는 배열(연습). E1 S6 규칙 그대로.
   R2.check=(s,done)=>{
@@ -3059,8 +3075,8 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
         f.main('다음',true,()=>done({code,w,write:res}));};
       const again=()=>{ta.readOnly=false;note(f,fb,'덩어리 순서대로 써 봐요: 누가 → 말했어요 → 그 일을 할 사람 → to + 할 일.');f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
-        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st2)},()=>shut(cur.wres));   // 후속 r4: 결과와 그 화면을 연 날을 함께
-        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st2)}:{w2:n,wtx:v},()=>{w2=n;if(n>=2)shut('fail');else again();});};
+        if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st2)},()=>{shut(cur.wres);gradeSound(true);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
+        const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st2)}:{w2:n,wtx:v},()=>{w2=n;if(n>=2)shut('fail');else again();gradeSound(false);});};
       ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
       // 후속 r2(Codex r1 경우 2): v214는 쓰기 결과를 저장하지 않고 오답 수(cur.w2)만 남겼다 — 두 번 틀려 정답을 본 채(w2>=2) 업데이트되면 정답 공개로 복원
       //  (쓰기 결과 fail · 입력 문구는 v214가 남기지 않아 빈 칸). 첫 오답 한 번(w2=1)이면 다시 제출.
@@ -3111,12 +3127,12 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
           if(o.stage&&st2.res[key]===bad&&st2.res[o.stage+'w3']){ta.readOnly=true;return keep2(f,answer);}                        // 이미 정답 공개 → 정답 확인
           if(help&&st2.res[key]===bad&&st2.res[help]==='h-ok'){ta.readOnly=true;cur.solved=true;if(!ok)ta.value=c.answer;return keep2(f,right);}}}   // 이미 고쳐 맞힘
       const first=!!key&&!st2.res[key];
-      if(ok){ta.readOnly=true;cur.solved=true;if(first)fixMine(key,good);else if(help&&key&&st2.res[key]===bad&&!(o.stage&&st2.res[o.stage+'w3']))fix(st2,help,'h-ok');return (first||help||synced)?keep2(f,right):(save(),right());}
+      if(ok){ta.readOnly=true;cur.solved=true;if(first)fixMine(key,good);else if(help&&key&&st2.res[key]===bad&&!(o.stage&&st2.res[o.stage+'w3']))fix(st2,help,'h-ok');return (first||help||synced)?keep2(f,right,true):showPracticeGrade(true,right);}
       w++;cur.w=w;
-      if(first){fixMine(key,bad);if(o.sched)schedule(st2,o.sched,today);ta.readOnly=true;return keep2(f,w>=3?answer:tip);}   // 첫 답(C ✗·B ✗)과 재확인 예약은 저장 확인 뒤에만 안내
-      if(o.stage&&key&&st2.res[key]===bad){if(w>=2)fix(st2,o.stage+'w2','w-2');if(w>=3)fix(st2,o.stage+'w3','w-3');ta.readOnly=true;return keep2(f,w>=3?answer:tip);}
-      if(synced){ta.readOnly=true;return keep2(f,w>=3?answer:tip);}
-      save();if(w>=3)answer();else tip();};
+      if(first){fixMine(key,bad);if(o.sched)schedule(st2,o.sched,today);ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}   // 첫 답(C ✗·B ✗)과 재확인 예약은 저장 확인 뒤에만 안내
+      if(o.stage&&key&&st2.res[key]===bad){if(w>=2)fix(st2,o.stage+'w2','w-2');if(w>=3)fix(st2,o.stage+'w3','w-3');ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}
+      if(synced){ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}
+      showPracticeGrade(false,w>=3?answer:tip);};
     ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
     const last=(cur.typed||[]).slice(-1)[0];
     if(solved){ta.value=okTyped()||c.answer;right();}   // 맞힌 뒤 재개: 채점을 통과한 이 기기 문장, 없으면(다른 기기에서 맞힘) 정답 예문 — 잠긴 칸·'다음'
@@ -3165,7 +3181,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     box.querySelectorAll('button').forEach(b=>b.onclick=()=>gate(()=>{
       if(st2.res[q.key])return;const i=+b.dataset.i;cur.sel={...(cur.sel||{}),[q.key]:i+1};
       fix(st2,q.key,'p-'+(i===q.ans?'ok':'fail'));if(q.mine)q.mine(i===q.ans);box.querySelectorAll('button').forEach(x=>x.disabled=true);
-      keep2(f,()=>show(i));},f.body));
+      keep2(f,()=>show(i),i===q.ans);},f.body));
     f.main('다음',false);
   }
   const Q12=[
@@ -3231,7 +3247,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
             if(ok){const t=f.body.querySelector('.e1-tiles');if(t)t.hidden=true;   // 정답 저장 뒤 타일판 숨김 — 이 화면만(공통 arrange 그대로)
               const n=a.note(cur.r.d==='ok'?'맞아요! 교과서 문장을 혼자 놓았어요.':'맞아요. 문장을 완성했어요.','ok');f.main('다음',true,toB);reveal(n);return;}
             if(w>=3){a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');return;}
-            a.unlock();a.reset();a.note(TIPS[cur.t|0]);});},
+            a.unlock();a.reset();a.note(TIPS[cur.t|0]);},ok);},
         onFollowed:()=>{cur.r.d='fail';cur.r.dw=w;fix(st2,'T14af','f-ok');keep2(f,toB);}});
       if(w>=3){formula();a.follow('순서는 이래요. 눌러서 따라 놓아 봐요.');}else if(w>0){formula();if(cur.t!==undefined)a.note(TIPS[cur.t]);}
     };
@@ -3724,18 +3740,19 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
   // 고르기 · 문장 찾기 · 시험처럼: 고른 순간 첫 답을 남긴다(이미 답했으면 — 다른 탭 · 기기 — 그 답한 모습으로). 화면에 떠 있던 문항의 답은 회차와 따로 늘 저장한다(README B §9 4).
   async function rPick(c,i,g){if(g!==lgen)return null;const x=RSCR[c.scr];
     if(rDone(viewL(),c))return {to:'screen',c,rev:true};
-    const m=rMem(c);m.pick=i;
+    const m=rMem(c);m.pick=i;let fresh=false;
     let wr=false;   // B2b: 이 탭이 첫 답을 적었나(잠금 안 이 기기 기록 b로) — 적었으면 이 앉은 자리의 결과 로그 줄에 넣는다
     //  B2b-1r(Codex 11/28): 앉은 자리 열쇠는 답과 같은 저장 한 번에(rsMark — writeL이 sit 칸에) · 저장하지 못하면 둘 다 없음(rsUnmark)
-    if(!await saveL(b=>{wr=!rHas(b,c);rPutTo(b,c,i===x.answer-1?'ok':'fail');if(wr)rsMark(c);})){if(wr)rsUnmark(c);delete m.pick;return {to:'screen',c,hold:true};}
+    if(!await saveL((b,Vf)=>{fresh=!rDone(Vf,c);wr=!rHas(b,c);rPutTo(b,c,i===x.answer-1?'ok':'fail');if(wr)rsMark(c);})){if(wr)rsUnmark(c);delete m.pick;return {to:'screen',c,hold:true};}
+    if(fresh&&g===lgen)gradeSound(i===x.answer-1);
     return {to:'screen',c,rev:true};}
   // 순서 놓기 '확인': 맞으면 혼자 맞음(오답 · 도움 없음) · 도움 받아 맞음 / 틀리면 오답 수 w를 **먼저 저장하고** 맞은 칸만 남긴 채 도움 1 → 도움 2 → 셋째에 정답 봄(사양 v1.4 §3-6 · 대응표 v2 §2-1).
   //  오답 수 · 도움은 잠금 안에서 다시 읽은 합친 기록(Vf)에서 센다 — 다른 탭 · 기기가 본 도움도 '도움 받아 맞음'이 된다.
   async function rCheck(c,g){if(g!==lgen)return null;const x=RSCR[c.scr],m=rMem(c),slots=(m.slots||[]).slice();
     if(rDone(viewL(),c))return {to:'screen',c,rev:true};
     if(slots.length!==x.tiles.length||!slots.every(Boolean))return null;
-    const ok=slots.every((kk,i)=>kk===x.answer[i]),key=L.tkey(c.scr,c.k);let w=0,wr=false;
-    const saved=await saveL((b,Vf)=>{const T=Vf.tries[key]||{w:0,h:0};
+    const ok=slots.every((kk,i)=>kk===x.answer[i]),key=L.tkey(c.scr,c.k);let w=0,wr=false,fresh=false;
+    const saved=await saveL((b,Vf)=>{fresh=!rDone(Vf,c);const T=Vf.tries[key]||{w:0,h:0};
       if(ok){wr=!rHas(b,c);rPutTo(b,c,T.w===0&&T.h===0?'solo':'help');if(wr)rsMark(c);return;}
       w=T.w+1;const s=b.tries[key];b.tries[key]={w:Math.max(w,s?s.w:0),h:Math.max(Math.min(w,2),s?s.h:0),d:s&&s.d<today?s.d:today};
       if(w>=3){wr=!rHas(b,c);rPutTo(b,c,'shown');if(wr)rsMark(c);}});   // B2b-1r: 열쇠도 같은 저장에
@@ -3745,6 +3762,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     if(!ok){m.w=w;m.lock=slots.map((kk,i)=>kk===x.answer[i]);m.slots=slots.map((kk,i)=>kk===x.answer[i]?kk:null);}
     //  B2b-2a: 틀린 순간에만 맞은 칸을 이 기기에 적음(오답 수를 저장한 뒤 · 그 시도의 오답 수와 함께 · L 잠금 안) · 맞히거나 정답을 보면 그 칸을 뺌
     if(!ok&&!rDone(viewL(),c))await rLkPut(c,{w,l:m.lock.map(b=>b?1:0),at:Date.now()});else await rLkPut(c,null);
+    if(fresh&&g===lgen)gradeSound(ok);
     return {to:'screen',c,rev:true};}
   // 읽기: '다 읽었어요' = 읽음을 남기고 '다음'
   async function rReadNext(c,g){if(g!==lgen)return null;
@@ -3901,12 +3919,12 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
         if(b.dataset.tile){const i=s.slots.indexOf(null);if(i<0)return;s.slots[i]=b.dataset.tile;return rpShow();}
         if(b.dataset.slot!=null){const i=+b.dataset.slot;if(s.lock[i])return;s.slots[i]=null;return rpShow();}};}
     else if(k!=='order'&&!s.ans){rpMain('다음',false,null);
-      body.onclick=ev=>{const b=ev.target.closest('button[data-opt]');if(!b||b.disabled||g!==lgen)return;const i=+b.dataset.opt;s.ans=true;s.pick=i;s.res=i===x.answer-1?'ok':'fail';rpShow();rReveal();};}
+      body.onclick=ev=>{const b=ev.target.closest('button[data-opt]');if(!b||b.disabled||g!==lgen)return;const i=+b.dataset.opt;s.ans=true;s.pick=i;s.res=i===x.answer-1?'ok':'fail';gradeSound(i===x.answer-1);rpShow();rReveal();};}
     else rpMain('다음',true,()=>{if(g!==lgen)return;rp.i++;rp.st=null;if(rp.i<rp.ids.length)return rpShow();endShow(lEndLines||[DAY_END]);});}
   //  놓기 '확인'(연습): 맞으면 끝 · 틀리면 맞은 칸만 남기고 도움 1 → 2 → 셋째에 순서 보여 줌(기록 화면과 같은 모양 · 기록 없음)
   function rpCheck(x){const s=rp.st,ok=s.slots.every((kk,i)=>kk===x.answer[i]);
     if(ok)s.done='ok';else{s.wrong++;if(s.wrong>=3){s.done='shown';s.slots=x.answer.slice();}else{s.lock=s.slots.map((kk,i)=>kk===x.answer[i]);s.slots=s.slots.map((kk,i)=>kk===x.answer[i]?kk:null);s.hint=x.hints[Math.min(s.wrong,2)-1];}}
-    rpShow();rReveal();}
+    gradeSound(ok);rpShow();rReveal();}
   //  결과 로그 e3 · e6(대응표 v2.3 §2-3 · E1 · E2와 같은 '앉은 자리마다 한 줄' — 묶음(E3 · E6)마다 한 줄):
   //   (B2b-1r · Codex 11/28) 앉은 자리는 **탭마다** 하나(rsMe). 이 탭이 첫 답을 적은 화면의 열쇠는 **그 답과 같은 저장 한 번에** L 저장소의 sit 칸에 들어간다(rsMark → writeL · 보내지 않음).
   //   (B2b-1r2 · Codex 11/28 2차) **줄 쓰기 · 거두기는 모두 L 잠금 안**(writeL — 닫는 자리는 rsLeft에 두었다가 다음 쓰기의 rsFlush가 씀) — 두 탭의 로그 읽기 · 쓰기가 겹쳐 한 줄이 덮이지 않게.
