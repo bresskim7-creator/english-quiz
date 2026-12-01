@@ -1,3 +1,4 @@
+// v217 (2026-12-01): 오늘의 한 장 국어 기말 배치1(kb1) 7장(날짜ID 2026-10-29~11-04, 21문항, 교과서판·영상 없음) 추가 — 데이터 릴리스. daily_2026-10.js에 3엔트리 덧붙임(기존 10-01~28 바이트 보존), daily_2026-11.js 신규(4엔트리), daily_index.js 7행 + version_key, PRECACHE에 daily_2026-11.js 1줄 + img/daily_kor_kb1_MMDD_v1.png 7장(새 카드 첫 오프라인 진입용). 렌더러·풀이 기록(r3)·X8 로직·science_final/english_final/exam_support(?v=216)·exam_home.js(?v=198)·GAS v26 r2 불변. index 전파 위해 CACHE_NAME v216->v217, APP_CACHE_NAME/BUILD_VERSION 동반.
 // v216 (2026-11-30 후보): 영어 대화·본문 묶음 E3·E6 + 하루 끝 화면(하나 더 하기 · 오늘 한 것 다시 하기) · 과학 'N문제 더 풀기'(추가 회차 — 시작한 날로 집계 · 힌트 표시 · 닫는 행) — english_final.js · exam_support.js · science_final.js · index.html. X8 '새로 엶': 이 sw.js가 열려 있던 옛 화면(읽음 동기화 주소에 판 표시 av가 없는 v215 이하)의 action=daily_read 스크립트 요청에 서버 대신 확인 조각(X8_PROBE)을 답으로 준다 — 조각이 그 화면 안에서 적는 답이 있는지 보고 그 탭을 한 번만 새로 연다(홈 = 바로 · 빈 문제 화면 = 바로 · 적는 중 = 답을 낸 뒤 '다음'에서 · 알 수 없으면 홈으로 돌아갈 때). v216 화면의 요청(av 있음)은 그대로 서버로. 서버(GAS v26 r2) · 사전 캐시 목록 그대로. CACHE_NAME v215->v216, APP_CACHE_NAME/BUILD_VERSION 동반, 세 파일 ?v=216.
 // v215 (2026-11-25 후보, 영어 E1·E2 후속 r2): english_final.js만 — E1 S8a·E2 T8 연습 쓰기의 결과·입력을 저장한 뒤 안내(홈·재실행 뒤 같은 화면·같은 결과) · 연습 쓰기(S8a·T8·U8·V8)를 다른 기기가 먼저 마쳐도 이 기기 쓰기 결과를 한 번 남김 · v214에서 넘어온 채점 도중 상태(S8a·T8 정답 공개 · T14 직접 낸 답) 이어받기 · E2 T10 열린 화면이 받은 기록의 재확인 실패일도 합침(그날 T11 이월) · E2 T14 ①·②는 이 기기에서 직접 낸 첫 답만 채점(결과·해설만 본 문항은 분모·취약 제외). E4·E5는 연습 쓰기 한 자리만 · 서버(GAS v26 r2)·사전 캐시 목록 그대로. CACHE_NAME v214->v215, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=215.
 // v214 (2026-11-25 후보, 영어 E4·E5 r3 — 원고 E4E5 v1.2·시안 v1(GO)·대응표 v1): english_final.js에 셋째 묶음 E4(-thing + 꾸미는 말, U1~U12)·넷째 묶음 E5(목적격 관계대명사, V1~V14) 추가 — E2 엔진을 묶음 정의만 바꿔 쓰는 공장(묶음마다 순서표·진도·저장 키·공유 기록 eng_fin-E4·E5·결과 로그), 하루 배정은 E4가 열리기 전(E2 T13 전)에는 지금 그대로, 시연·도움 문구는 문장 데이터. index.html에 englishFinalRemoteX·enqueueEnglishFinalX·eng_fin-E4·E5 수신 합치기(E2와 같은 규칙), PRECACHE에 img/E4_u1_sparrow_socks.png. E1·E2 채점·공유 규칙·서버(GAS v26) 불변. CACHE_NAME v213->v214, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=214.
@@ -42,7 +43,7 @@
 // v186 (2026-08-03): 영어 단어 간격 복습(E30) — 서버(GAS v18)가 사다리를 계산하고 클라는 캐시.
 //   device_instance_id·answered_at·recall_mode·question_type 전송, doGet?action=vocab_state pull,
 //   만기 우선 선발(due_cap 램프 + new_min 2), 만기 단어는 카드 없이 냉시험.
-const CACHE_NAME = 'quiz-v216';
+const CACHE_NAME = 'quiz-v217';
 // v169 (2026-06-16): 국어 마인드맵 내용형 교체 — kor2 허브 kor_mindmap_kor2_v2.png, kor3 허브 kor_mindmap_kor3_v2.png(가지별 핵심 불릿 + ⚠함정). lesson_kor2/3 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2) 교체. APP_CACHE_NAME 동반 범프(v168->v169). 캐시 강제 갱신용.
 // v168 (2026-06-16): 사회 마인드맵 내용형 교체 — soc3 허브 soc_mindmap_soc3_v2.png, soc4 허브 soc_mindmap_soc4_v3.png(가지별 핵심 불릿 + ⚠함정). lesson_soc3/4 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2 / v2→v3) 교체. APP_CACHE_NAME 동반 범프(v167->v168). 캐시 강제 갱신용.
 // v167 (2026-06-12): 기말 총점검 보강 — 사회 soc4 환율 그래프 exam 4문항(S4-E040~E043, v1.0->1.1; img/soc_forex_shift_demand_v1.png Pillow 256색 FS 압축 -62% 배선) + 과학 sci2 형식 정합 4건(S2-E026 보기형 재설계·E032/E006 ㄱㄴㄷ 변환·E001 자구, v1.1->1.2). PRECACHE에 soc_forex_shift_demand_v1.png 등재. APP_CACHE_NAME 동반 범프(v166->v167). 캐시 강제 갱신용.
@@ -95,6 +96,7 @@ const PRECACHE_URLS = [
   './daily_2026-08.js',
   './daily_2026-09.js',
   './daily_2026-10.js',
+  './daily_2026-11.js',
   "./img/daily_atom_structure_v2_m.png",
   "./img/daily_drift_evidence_v1_m.png",
   "./img/daily_element_symbols_v2_m.png",
@@ -147,6 +149,13 @@ const PRECACHE_URLS = [
   "./img/daily_shorts_b6_1026_v1.png",
   "./img/daily_shorts_b6_1027_v1.png",
   "./img/daily_shorts_b6_1028_v1.png",
+  "./img/daily_kor_kb1_1029_v1.png",
+  "./img/daily_kor_kb1_1030_v1.png",
+  "./img/daily_kor_kb1_1031_v1.png",
+  "./img/daily_kor_kb1_1101_v1.png",
+  "./img/daily_kor_kb1_1102_v1.png",
+  "./img/daily_kor_kb1_1103_v1.png",
+  "./img/daily_kor_kb1_1104_v1.png",
   "./img/E2_t1_delete_picture.png",
   "./img/E4_u1_sparrow_socks.png",
 
