@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <script src="pa_runtime.js?v=194"></script>
+    <script src="pa_runtime.js?v=221"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2179,8 +2179,8 @@
         let sessionType = PA_STORAGE.getItem('session_type') || 'A';
         let currentSubject = 'english'; // 'english' | 'korean'
         let currentMindmapBranch = null; // 과학 마인드맵 가지 학습 중이면 가지번호, 아니면 null
-        const BUILD_VERSION = '2026-12-03 v220';
-        const APP_CACHE_NAME = 'quiz-v220';
+        const BUILD_VERSION = '2026-12-03 v221';
+        const APP_CACHE_NAME = 'quiz-v221';
 
         // ── 기말 과학 범위 숨김 (2026-06-06) ──
         // 기말 후 복원: FINALS_MODE = false 한 줄로 셀렉터(sci1~4) 전체 노출 복귀.
@@ -2953,6 +2953,7 @@
                 };
                 s = document.createElement('script');
                 var sep = wh.indexOf('?') === -1 ? '?' : '&';
+                if (wh === PA_RUNTIME.defaultEndpoint) s.crossOrigin = 'anonymous';
                 s.src = wh + sep + 'action=daily_read&callback=' + cbName + '&_=' + Date.now() + '&av=' + APP_CACHE_NAME.replace('quiz-v', '');   // v216 X8: 판 표시 — sw.js는 이 표시가 없는 요청(옛 화면)에만 확인 조각을 준다
                 s.onerror = function () { finish(false); };
                 document.head.appendChild(s);

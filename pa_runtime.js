@@ -30,6 +30,6 @@ const PA_RUNTIME=(()=>{
     const banner=document.createElement('div');banner.id='pa-preview-banner';banner.setAttribute('role','status');banner.textContent='둘러보기 중 · 아이 기록에 반영되지 않아요';document.body.prepend(banner);
     document.title='[둘러보기] '+document.title;
   });
-  return Object.freeze({preview,storage,endpoint,href,fetch:request});
+  return Object.freeze({preview,storage,endpoint,defaultEndpoint:DEFAULT_ENDPOINT,href,fetch:request});
 })();
 const PA_STORAGE=PA_RUNTIME.storage;
