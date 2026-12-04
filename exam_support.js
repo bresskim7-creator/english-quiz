@@ -55,7 +55,7 @@ const PA_EXAM_SUPPORT = (() => {
     return out;
   }
   function practiceRound(originEventId){
-    return practiceLogs().filter(r=>r&&r.origin_event_id===originEventId).length+1;
+    return practiceLogs().filter(r=>r&&r.kind!=='supplement'&&r.origin_event_id===originEventId).length+1;   // r4: 복습 보완 상세는 재연습 회차가 아니다
   }
   function buildPracticeRecord(stage,completed){
     const pr=active.practice,c=summaryCounts();
@@ -158,11 +158,30 @@ const PA_EXAM_SUPPORT = (() => {
       total:rec.total,answered:rec.answered,correct:rec.correct,wrong:rec.wrong,unknown:rec.unknown,
       unanswered:rec.unanswered,independent:rec.independent,assisted:rec.assisted,precheck:rec.precheck,
       started_at:rec.started_at,finished_at:rec.finished_at,
-      details:(rec.items||[]).map(i=>`${i.id}${i.correct?'✓':'✗'}[${i.status}${i.assisted?';도움':''}`
+      details:typeof rec.details_raw==='string'?rec.details_raw:(rec.items||[]).map(i=>`${i.id}${i.correct?'✓':'✗'}[${i.status}${i.assisted?';도움':''}`
         +`${i.selected?';선택='+i.selected.map(n=>n+1).join('+'):''}`
         +`${Array.isArray(i.display_order)?';보인순서='+i.display_order.map(n=>n+1).join('-'):''}`
         +`${typeof i.typed==='string'?';쓴답='+encodeURIComponent(i.typed):''}`
         +`${i.time_sec?';'+i.time_sec+'s':''}]`).join(', ')};
+  }
+  // v222 r4: 복습의 보완 상세(채점 없음 — 영어 재확인 고쳐 쓰기 줄 · 과학 보완에서 첫 답 없는 앉은 자리)를 같은 연습기록 경로로 보낸다.
+  //  일반 '로그'(과목 요약 · 주간 집계)에는 넣지 않는다. 확정(final) 봉투 · 고정 사건ID(같은 봉투 재전송 = 서버 dedup) · 한 번 저장하면 바꾸지 않는다.
+  //  보내기 · ACK · 재전송은 sendPractice 그대로. 둘러보기는 저장소가 탭 메모리이고 sendPractice가 보내지 않는다. 반환 = 저장(또는 이미 있음) 여부.
+  //  r5: 시작 · 종료 시각은 부르는 쪽이 준 실제 시각(문자열)을 그대로 — 빈칸('')이면 빈칸으로 둔다(지난 시각을 만들어 내지 않음). 주지 않았을 때만 지금.
+  //  r6: 보완 행의 시작 · 종료 시각은 같은 순간을 한국 시간(+09:00) ISO 문자열로 보낸다 — 서버 주간 첨부(normDate)가 문자열 앞 10자를 날짜로 읽으므로
+  //  KST 0~9시 연습이 전날(UTC 날짜)로 읽혀 범위 밖으로 빠지지 않게. 빈칸('') · 읽을 수 없는 값은 그대로(만들어 내지 않음).
+  function kstIso(v){if(typeof v!=='string'||!v)return v;const ms=Date.parse(v);if(!Number.isFinite(ms))return v;return new Date(ms+32400000).toISOString().slice(0,23)+'+09:00';}
+  function queueSupplement(x){
+    if(!x||typeof x.event_id!=='string'||!x.event_id||typeof x.practice_id!=='string'||!x.practice_id)return false;
+    const r=practiceRead();if(!r.ok)return false;
+    if(r.list.some(y=>y&&y.practice_id===x.practice_id))return true;
+    const now=new Date().toISOString(),n=v=>Math.max(0,Number(v)||0);
+    const rec={v:1,status:'final',kind:'supplement',practice_id:x.practice_id,event_id:x.event_id,origin_event_id:x.origin_event_id||'',origin_session_id:x.origin_session_id||null,
+      continues_from:null,subject:x.subject,plan_date:x.plan_date,started_at:kstIso(typeof x.started_at==='string'?x.started_at:now),updated_at:now,finished_at:kstIso(typeof x.finished_at==='string'?x.finished_at:now),round:'',completed:x.completed!==false,
+      total:n(x.total),answered:n(x.answered),correct:n(x.correct),wrong:n(x.wrong),unknown:0,unanswered:n(x.unanswered),independent:0,assisted:n(x.assisted),precheck:0,
+      details_raw:String(x.details||''),items:[],sent:false,sent_at:null};
+    let ok=false;try{ok=safeSetItem(PRACTICE_KEY,JSON.stringify(pruneForCap(r.list.concat([rec]))));}catch(_){ok=false;}
+    return ok;
   }
   function markPracticeFlag(practiceId,patch){
     const r=practiceRead();if(!r.ok)return false;
@@ -872,6 +891,10 @@ const PA_EXAM_SUPPORT = (() => {
       return;
     }
     const isRep=isReplay(),subject=active?.subject||currentSubject;
+    // v222: 오늘 정규 문제를 마친 뒤 — 결과 · 고르기 화면 앞에서 재확인 예약 개념의 보완(science_review.js).
+    //  정규 문제의 첫 답이 보완 설명보다 먼저 남도록 결과 화면에서만 연다. 다시 풀기 · 영어 · 중간 과학은 그대로. 보완이 없거나 마쳤으면 아래 그대로.
+    if(!isRep&&subject==='science'&&sciFinal(active?.data)&&typeof PA_SCIENCE_REVIEW!=='undefined'){
+      try{if(PA_SCIENCE_REVIEW.offer({data:active.data,state:active.state,date:day(),save:s=>{if(!write(s))return false;active.state=s;return true;},back:()=>showPage('result-page')}))return true;}catch(e){console.error('[sci-review]',e);}}
     if(!isRep&&choice)return chooseView(subject);   // v216 D6 · D7: 고르기 화면
     const rp=document.getElementById('result-page');
     if(rp){rp.classList.add('exam-result-top');rp.scrollTop=0;}   // 카드가 붙어도 위쪽이 잘리지 않게 위에서부터 쌓고, 늘 맨 위(요약)부터 연다
@@ -1076,5 +1099,5 @@ const PA_EXAM_SUPPORT = (() => {
   function x8Drop(){try{const s=window.sessionStorage;s.removeItem(X8_KEEP);return s.getItem(X8_KEEP)===null;}catch(_){return false;}}
   function x8Seen(p){const k=x8Mark();if(k&&p&&p.id===k[0])x8Drop();}
 
-  return {shuffleOrder,more:startMore,replay,isReplay,clearReplay,refreshReplayButton,replaySourceState,summaryCounts,originalCounts,savePractice,savePracticeProgress,recoverPractice,sendPractice,practiceLogs,practiceNotice,start,session,restore,before,after,renderMultiple,record,capture,detail,result,canSave,finalize,finishNotice,leave,showDetails,planFor,englishPlan,gradeWriting,day,read,elapsed,emphasize,photoMissing,photoRetry};
+  return {shuffleOrder,more:startMore,replay,isReplay,clearReplay,refreshReplayButton,replaySourceState,summaryCounts,originalCounts,savePractice,savePracticeProgress,recoverPractice,sendPractice,queueSupplement,practiceLogs,practiceNotice,start,session,restore,before,after,renderMultiple,record,capture,detail,result,canSave,finalize,finishNotice,leave,showDetails,planFor,englishPlan,gradeWriting,day,read,elapsed,emphasize,photoMissing,photoRetry};
 })();

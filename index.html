@@ -2179,8 +2179,8 @@
         let sessionType = PA_STORAGE.getItem('session_type') || 'A';
         let currentSubject = 'english'; // 'english' | 'korean'
         let currentMindmapBranch = null; // 과학 마인드맵 가지 학습 중이면 가지번호, 아니면 null
-        const BUILD_VERSION = '2026-12-03 v221';
-        const APP_CACHE_NAME = 'quiz-v221';
+        const BUILD_VERSION = '2026-12-03 v222';
+        const APP_CACHE_NAME = 'quiz-v222';
 
         // ── 기말 과학 범위 숨김 (2026-06-06) ──
         // 기말 후 복원: FINALS_MODE = false 한 줄로 셀렉터(sci1~4) 전체 노출 복귀.
@@ -9409,7 +9409,7 @@
                 const old=log.timestamp,ev=PA_PROGRESS.logEvent(log);let done=false;
                 for(const k of getQuizLogStorageKeys().filter(k=>!/^quiz_logs_eng_fin_e[36]$/.test(k))){
                     const items=JSON.parse(PA_STORAGE.getItem(k)||'[]');if(!Array.isArray(items))continue;
-                    const hit=items.filter(x=>x&&x.timestamp===old&&x.session_type==='science_support'&&PA_PROGRESS.logEvent(x)===ev);
+                    const hit=items.filter(x=>x&&x.timestamp===old&&/^(science_support|review_fix)$/.test(x.session_type||'')&&PA_PROGRESS.logEvent(x)===ev);   // v222: 과학 보완 줄도
                     if(!hit.length)continue;
                     const ts=newQuizTimestamp();hit.forEach(x=>{x.timestamp=ts;});
                     if(!storeRecordValue(k,JSON.stringify(items)))return false;
@@ -9538,7 +9538,7 @@
                 const sentKeys=JSON.parse(PA_STORAGE.getItem('sent_logs')||'[]');
                 const fetches=logs.map(async log=>{
                     const key=log.timestamp;if(sentKeys.includes(key))return;
-                    const isSupportLog=/^(english|science)_support$|^english_final$/.test(log.session_type||''); // english_final = 기말 영어 E1 결과(전송 확인 뒤에만 보냄 표시)
+                    const isSupportLog=/^(english|science)_support$|^english_final$|^review_fix$/.test(log.session_type||''); // english_final = 기말 영어 E1 결과(전송 확인 뒤에만 보냄 표시) · v222 review_fix = 과학 보완(사건 ID · 전송 확인 뒤에만)
                     if(!isSupportLog)sentKeys.push(key); // Preserve existing non-support reservation contract.
                     const m=log.metrics||{},data={lesson:log.lesson||currentLesson||1,subject:log.subject||'english',date:log.date,session_type:log.session_type||'',
                         total:log.total,correct:log.correct,percentage:log.percentage,duration_sec:log.duration_sec||0,weak:log.weak||'',type_breakdown:log.type_breakdown||'',hint_count:log.hint_count||0,
@@ -9551,7 +9551,7 @@
                         if(!r.ok)throw Error('HTTP '+r.status);
                         let body=null;try{body=JSON.parse(await r.text());}catch(_){}
                         if(isSupportLog&&(!body||body.status!=='ok'))throw Error('support-log ACK missing');
-                        if(isSupportLog&&log.session_type==='science_support'&&body.dedup&&body.reason==='duplicate_timestamp'&&!body.degraded){restampSupportLog(log);throw Error('support-log timestamp taken');}   // v216 r5: 서버가 저장하지 않음(다른 행과 같은 전송 시각) — 새 시각으로 다시. 시트에 사건 ID 열이 없는 상태(degraded)는 시각만으로 거르므로 이 행 자신일 수 있다 — 그때는 지금처럼 받은 것으로
+                        if(isSupportLog&&/^(science_support|review_fix)$/.test(log.session_type||'')&&body.dedup&&body.reason==='duplicate_timestamp'&&!body.degraded){restampSupportLog(log);throw Error('support-log timestamp taken');}   // v216 r5: 서버가 저장하지 않음(다른 행과 같은 전송 시각) — 새 시각으로 다시. 시트에 사건 ID 열이 없는 상태(degraded)는 시각만으로 거르므로 이 행 자신일 수 있다 — 그때는 지금처럼 받은 것으로
                         if(body&&(body.ok===false||(body.status&&body.status!=='ok')))throw Error('server retry');
                         try{if(typeof PA_ENGLISH_FINAL!=='undefined'&&PA_ENGLISH_FINAL.RS)PA_ENGLISH_FINAL.RS.got(log,body);}catch(_){}   // v216 B2b-1r6: e3 · e6 줄은 사건 단위 수신 표시(서버가 시각 중복으로 거른 것은 수신이 아님 — 새 시각으로 다시)
                         if(isSupportLog&&!sentKeys.includes(key))sentKeys.push(key);
@@ -11084,8 +11084,9 @@ const PA_PROGRESS=(()=>{
 <script src="science_support.js?v=194"></script>
     <script src="english_exam.js?v=197"></script>
     <script src="science_final.js?v=216"></script>
-    <script src="english_final.js?v=219"></script>
-    <script src="exam_support.js?v=216"></script>
+    <script src="english_final.js?v=222"></script>
+    <script src="exam_support.js?v=222"></script>
+    <script src="science_review.js?v=222"></script>
     <script src="exam_home.js?v=220"></script>
 </body>
 </html>
