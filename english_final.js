@@ -530,6 +530,55 @@ const PA_ENGLISH_FINAL=(()=>{
   // ── 채점(E1 쓰기 전용 — exam_support.js gradeWriting은 그대로): 대소문자·끝 문장부호·쉼표는 보지 않고 형태·어순은 본다.
   const norm=s=>String(s??'').toLowerCase().replace(/[’']/g,"'").replace(/,/g,' ').replace(/[.!?]+\s*$/,'').replace(/\s+/g,' ').trim();
   function gradeWrite(accept,typed){const t=norm(typed);return !!t&&accept.some(a=>norm(a)===t);}
+  // ── E46(v223): 철자만 다른 답 안내 — 채점(gradeWrite)·결과·기록·전송은 그대로, 화면 안내 문구만 바꾼다(JH 2026-12-06: 오답 기록 유지 + 어디가 틀렸는지 안내).
+  //  철자만 다름 = 허용답 하나와 낱말 수·순서가 같고, 다른 낱말이 1~2개이며, 그 낱말마다 글자 하나만 다름(바꿈·더함·뺌·이웃 두 글자 자리 바꿈).
+  //  철자로 보지 않음(기존 문법 안내 그대로): 맞는 낱말이 2글자 이하(to·at 등) · 두 낱말이 모두 기능어(his↔him 등) · 같은 뿌리의 모양 차이(hear↔heard · cat↔cats · cry↔crys 등).
+  //  r2(Codex v223 검토 HOLD): 쓴 낱말이 실제 영어 낱말이면(ran↔run · women↔woman · won't↔don't · talk↔walk · herd↔heard · cast↔cats) 문법 · 뜻을 잘못 골랐을 수 있어 철자로 단정하지 않는다.
+  //   SP_REAL = 허용답 낱말마다 '글자 하나 차이'인 실제 낱말(Hunspell en 사전 dictionary-en 4.0.0 ∪ wordfreq 3.1.1 빈도 1e-6 이상, 작은따옴표 낱말은 Hunspell만) — 이 표에 없는 낱말(자료 밖)은 철자 안내 없음.
+  //   교정 낱말의 대소문자는 맞춘 허용답 속 그 자리로(문장 첫 자리만 대문자, 이름은 이름 표기). 철자 안내 · 철자 줄은 화면의 답이 지금 단계의 이 기기 답일 때만(혼자 쓰기 화면 각자).
+  //  r3(Codex v223 r2 검토 HOLD): ① 작은따옴표를 더하거나 빼거나 옮긴 변형(toys' · cats' · dont)은 소유격 · 줄임말이 바뀌므로 늘 철자에서 뺀다(표가 아니라 규칙).
+  //   ② SP_REAL을 넓힌 사전으로 다시 만든다 — Hunspell en_US · en_GB · en_AU · en_CA ∪ SCOWL 단어 목록 2종(word-list 4.1.0 · an-array-of-english-words 2.0.0) ∪ wordfreq 3.1.1 빈도 1e-6 이상(sawn 등).
+  //   ③ 120자 이상 답(SP_CUT)은 철자 안내 · 철자 줄을 쓰지 않는다 — 기기에 남는 답은 120자로 잘려(typed.slice(0,120)), 다시 연 화면이 같은 판정을 되풀이할 수 없다.
+  const SP_FUNC=new Set('a an the this that these those it its is am are was were be been has had have do did does done he she we me my us our they them their then than there his him her hers who whom whose which what when where why how to too two at in on of off for from by up as and or nor not no so if can could will would shall should may might must one ten saw see say said way any all'.split(' '));
+  const SP_SUF=['ing','ies','ied','es','ed','s','d'],SP_CUT=120;   // r3: SP_CUT = 기기에 남기는 답 길이(typed.slice(0,120))
+  const SP_REAL=new Map(Object.entries({"amelia":"abelia amalia amelias camelia","anymore":"","asked":"aked arked ashed asker askew basked casked masked tasked tsked","careful":"cageful carful cartful dareful","cats":"acts ats bats caas cabs cads cags cams cans cants caps cars carts cas cass cast casts cat cate cates cato catt cavs caws cays chats cits clats coats cots cuts eats fats gats hats kats lats mats nats oats pats qats rats scats tats vats wats","cold":"acold bold clod cod coed col cola colds cole coled coli coll colo cols colt coly cond cord could fold gold hold mold old scold sold told wold yold","computer":"commuter compter compute computed computers computes","cry":"ary cary cay cly cory coy cr cray crc crm crt cru cy dry fry pry ry scry try wry","crying":"clying coying cryings drying frying prying scrying trying wrying","don't":"don's won't","down":"adown dawn doen doin don donn doon doun dow dowd dowf dowl downa downs downy dowp dows dowt drown gown lown mown nown own pown sown town","drinking":"dinking drinkings prinking rinking","enjoys":"enjoy envoys","for":"bor cor dor far fdr fer fir flor fo fob foe fog foh fol fon foo fop fora forb ford fore fork form fort fou four fox foy fr fro fur gor jor kor lor mor nor oor or por tor vor xor","game":"ame came dame fame gabe gade gae gage gale gam gama gamb gambe gamed gamer games gamey gamme gamp gams gamy gane gape gare gate gave gaze grame hame jame kame lame name same tame wame","have":"ave cave chave dave eave fave gave hade hae hake hale halve hame hare hate havel haven haver haves haze heave hive hove lave nave pave rave save shave wave","heard":"beard eard hard head heald hear heards heare hears heart herd hoard yeard","his":"ahis ais bis chis cis dis ghis gis has hes hhs hi hic hid hie hies him hims hin hins hip hips hish hisn hiss hist hit hits hiv hms hos hrs hs hts huis hus is khis kis lis mis nis ois phis pis qis sis this tis vis wis xis","loud":"aloud cloud foud laud leud load lod loid lord lou loued loun lound loup lour lous lout loyd lud oud","luke":"buke cuke duke fluke juke lake leke like loke lube luce lude luge luka lune lupe lure lute luxe nuke puke uke yuke","night":"aight anight bight dight eight fight hight kight knight light might nicht nigh nighs nights nighty pight right sight tight wight","outside":"outride outsider outsides outsize","run":"bun dun eun fun gun hun jun kun mun nun pun ran raun ren rin rn ron ru rub ruc rud rue rug ruin rum rund rune rung runs runt rus rut sun tun un urn yun","running":"cunning dunning funning gunning punning renning rinning ronning ruining runnin runnings sunning tunning","saw":"aw caw daw faw gaw haw jaw kaw law maw naw paw raw sa sab sac sad sae sag sai sal sam san sao sap sar sas sat sau sav sawn saws sax say saz scaw sew shaw skaw slaw snaw sow spaw staw sw taw vaw waw yaw","sister":"bister lister mister sifter sinter sisted sisters sitter","some":"come dome home lome mome nome pome rome same seme sme soke sole som soma somme soms somy sone sore tome","something":"somethin somethings","street":"screet streek streel streep streets streety","that":"bhat chat ghat hat khat phat shat tat teat tha thad thae thai than thant thar thats thaw trat twat what","the":"che ethe he she tae te tee teh th tha thae thc thea thee them then theo ther thew they thi tho thu thx thy tie toe tre tue tye","this":"ahis chis ghis his khis phis tais thais thi thig thigs thin thins thio thir thus tis tris tuis","together":"","told":"bold cold fold gold hold mold old sold teld toad tod todd toed tola tole toled toll tolt tolu wold yold","tom":"atom bom com dom hom mom nom om oom pom qom rom som tam thom tim tm to toc tod toe tog tomb tome tomo toms ton too toom top tor tos tot tow toy tum yom","toys":"boys coys doys foys goys hoys joys loys moys noys oys soys tays tocs tods toes togs toms tons tops tors tos toss tots tows toy toyo toyos troys ttys","use":"duse fuse muse ose ruse se sse sue uae ue uke ule une ure us usa usb usc usd used user uses uss ust usu ute","walk":"balk calk salk talk wack wal wald wale wali walks wall walt waly wank wark wauk waulk welk","which":"chich whish wich","woman":"oman roman soman toman womans women womyn wotan","zoe":"coe doe foe goe hoe joe moe noe oe poe roe toe voe woe ze zee zo zoa zoea zoey zol zone zoo zos"}));   // r3: 생성 스크립트 gen_sp_real_r3.mjs(02_Working/261206_v223_후보/e46_r3)
+  const spTok=s=>String(s??'').replace(/[’']/g,"'").replace(/,/g,' ').replace(/[.!?]+\s*$/,'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);   // norm과 같은 자르기, 대소문자만 그대로
+  function spStems(w){const r=new Set([w]);for(const x of SP_SUF)if(w.endsWith(x)&&w.length-x.length>=2){r.add(w.slice(0,-x.length));if(x==='ies'||x==='ied')r.add(w.slice(0,-3)+'y');}return r;}
+  function spOne(a,b){   // 글자 하나 차이(바꿈·더함·뺌·이웃 자리 바꿈)면 true
+    if(a===b)return false;const la=a.length,lb=b.length;
+    if(la===lb){const d=[];for(let i=0;i<la;i++)if(a[i]!==b[i])d.push(i);return d.length===1||(d.length===2&&d[1]===d[0]+1&&a[d[0]]===b[d[1]]&&a[d[1]]===b[d[0]]);}
+    if(Math.abs(la-lb)!==1)return false;const [s,l]=la<lb?[a,b]:[b,a];let i=0;while(i<s.length&&s[i]===l[i])i++;return s.slice(i)===l.slice(i+1);}
+  function spSlip(x,y){   // x = 쓴 낱말, y = 맞는 낱말(모두 소문자)
+    if(y.length<3||x===y||!spOne(x,y))return false;
+    if(SP_FUNC.has(x)&&SP_FUNC.has(y))return false;
+    if(x.split("'").length!==y.split("'").length||x.replace(/'/g,'')===y.replace(/'/g,''))return false;   // r3: 작은따옴표를 더함 · 뺌 · 옮김 = 소유격 · 줄임말 차이(toys' · cats' · dont)
+    const sx=spStems(x);for(const t of spStems(y))if(sx.has(t))return false;
+    if(!SP_REAL.has(y)||(' '+SP_REAL.get(y)+' ').includes(' '+x+' '))return false;   // r2: 자료 밖 낱말이거나 쓴 낱말이 실제 영어 낱말이면 철자로 단정하지 않음(r3: 표를 넓힘)
+    return true;}
+  // 철자만 다른 낱말 [{from 쓴 그대로, to 맞는 낱말(소문자)}] — 아니면 null. 이미 맞는 답이면 null.
+  function spellPairs(accept,typed){
+    if(String(typed??'').length>=SP_CUT)return null;   // r3: 잘려 남는 답 — 다시 연 화면과 같은 판정을 보장할 수 없으면 기존 안내
+    const T=spTok(typed),t=T.map(w=>w.toLowerCase());if(!t.length||!Array.isArray(accept)||gradeWrite(accept,typed))return null;
+    let best=null;
+    for(const a of accept){const w=norm(a).split(' ').filter(Boolean);if(w.length!==t.length)continue;
+      const d=[];let ok=true;for(let i=0;i<w.length&&ok;i++){if(w[i]===t[i])continue;if(spSlip(t[i],w[i]))d.push({i,from:T[i],to:w[i]});else ok=false;}
+      if(ok&&d.length>=1&&d.length<=2&&(!best||d.length<best.length))best=d;}
+    return best;}
+  // 화면에 쓸 맞는 낱말 모양과 이름 여부. 이름 = 정답 예문 · 주어진 말 · 덩어리 · 허용답 원문에서 주어진 말의 대문자 낱말이거나, 문장 첫 자리가 아닌 곳의 대문자(I 제외) → 이름 표기.
+  //  r2: 이름이 아니면 아이가 쓴 문장 속 자리(= 맞춘 허용답 속 자리 i)로 — 문장 첫 자리만 첫 글자 대문자, 그 밖은 소문자(다른 허용답의 'Outside,'를 끝 자리에 가져오지 않음).
+  function spLook(c,low,i){
+    const src=[];if(c){if(c.answer)src.push(spTok(c.answer));if(Array.isArray(c.given))c.given.forEach(g=>src.push(spTok(g)));if(Array.isArray(c.en))src.push(spTok(c.en.join(' ')));if(Array.isArray(c.accept))c.accept.forEach(a=>src.push(spTok(a)));}
+    let nm='';
+    for(const s of src)s.forEach((w,j)=>{if(w.toLowerCase()!==low)return;if(/^[A-Z]/.test(w)&&w!=='I'&&(j>0||(c&&Array.isArray(c.given)&&c.given.includes(w))))nm=w;});
+    return {shown:nm||(i===0?low.charAt(0).toUpperCase()+low.slice(1):low),name:!!nm};}
+  function spParts(c,typed){const p=spellPairs(c&&c.accept,typed);if(!p)return null;
+    const L=p.map(x=>({from:x.from,...spLook(c,x.to,x.i)}));return {list:L.map(x=>x.from+' → '+x.shown).join(', '),name:L.every(x=>x.name)};}
+  // 다시 쓰기 안내(재시도 · 고쳐 쓰기 '짚어 볼 곳'): 철자만 다르면 이 한 줄, 아니면 ''(기존 안내를 쓴다).
+  function spellHint(c,typed){const s=spParts(c,typed);return s?(s.name?'이름 철자를':'철자를')+' 확인해 보세요. 나머지는 맞아요. '+s.list:'';}
+  // 정답 공개 뒤 덧붙이는 한 줄: 마지막으로 낸 답이 철자만 달랐으면 어디가 달랐는지.
+  function spellLine(c,typed){const s=spParts(c,typed);return s?'내 문장은 철자만 달랐어요: '+s.list:'';}
+  // 정답 공개 안내(문구 + 철자 한 줄). 철자 줄이 없으면 지금과 같은 글자 그대로.
+  function noteAns(f,fb,text,c,typed){const ln=spellLine(c,typed);return ln?note(f,fb,'','info',esc(text)+'<br>'+esc(ln)):note(f,fb,text,'info');}
 
   // ═══════════════ E2 둘째 묶음 "누가 + 원했어요·말했어요·부탁했어요 + 그 일을 할 사람 + to 할 일" — 순수 함수 ═══════════════
   //  원고 E2_원고_v1.3 · 시안 화면시안_E2_v1.1 · 대응표 E2_구현_대응표_v1 + Codex 구현 착수 의견(2026-11-23) 3건.
@@ -1652,9 +1701,9 @@ const PA_ENGLISH_FINAL=(()=>{
       f.add(`<div class="e1-given">${sent.mix.map(i=>`<span>${esc(sent.en[i])}</span>`).join('')}</div>`);
       const ta=f.add(TA2),fb=f.add('<p class="e1-note" hidden></p>');
       const shut=res=>{if(!ta.value)ta.value=cur.wtx||'';ta.readOnly=true;
-        if(res==='fail')note(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.','info');else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
+        if(res==='fail')noteAns(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.',sent,ta.value);else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
         f.main('다음',true,()=>done({code,w,write:res}));};
-      const again=()=>{ta.readOnly=false;note(f,fb,sent.wfb1);f.main('다시 제출',!!ta.value.trim(),submit);};
+      const again=()=>{ta.readOnly=false;note(f,fb,spellHint(sent,ta.value)||sent.wfb1);f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
         if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(H.st)},()=>{gradeSound(true);shut(cur.wres);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
         const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(H.st)}:{w2:n,wtx:v},()=>{gradeSound(false);w2=n;if(n>=2)shut('fail');else again();});};
@@ -1701,8 +1750,10 @@ const PA_ENGLISH_FINAL=(()=>{
     const right=()=>{ta.classList.add('ok');ta.readOnly=true;const v=ta.value;
       if(aposOnly(v))note(f,fb,'','ok',esc(c.ok)+'<br>'+esc(c.apos.line));else note(f,fb,c.ok,'ok');   // 작은따옴표만 다른 답: 맞음 문구 뒤 한 줄
       f.main('다음',true,()=>fin(true));};
-    const answer=()=>{ta.readOnly=true;note(f,fb,'정답은 이래요: '+c.answer,'info');f.main('다음',true,()=>fin(false));};
-    const tip=()=>{ta.readOnly=false;note(f,fb,tipNow());f.main('다시 제출',!!ta.value.trim(),submit);};
+    // r2(Codex v223 검토): 철자 안내 · 철자 줄은 화면의 답이 지금 단계의 이 기기 답일 때만 — tipNow와 같은 기준(cur.ws = w). 다른 기기 오답을 받은 뒤 다시 열면 기존 단계 안내.
+    const mineNow=()=>{const L=(cur.typed||[]).filter(t=>!judge(t));return L.length>0&&(cur.ws!==undefined?cur.ws===w:L.length===w);};
+    const answer=()=>{ta.readOnly=true;noteAns(f,fb,'정답은 이래요: '+c.answer,c,mineNow()?ta.value:'');f.main('다음',true,()=>fin(false));};
+    const tip=()=>{ta.readOnly=false;note(f,fb,(mineNow()&&spellHint(c,ta.value))||tipNow());f.main('다시 제출',!!ta.value.trim(),submit);};
     const submit=()=>{
       const typed=ta.value,ok=judge(typed);cur.typed=(cur.typed||[]).concat([typed.slice(0,120)]);
       const had=!!key&&!!H.st.res[key],synced=!!key&&sync2();
@@ -2730,9 +2781,9 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       f.add(`<div class="e1-given">${sent.mix.map(i=>`<span>${esc(sent.en[i])}</span>`).join('')}</div>`);
       const ta=f.add('<textarea class="e1-write" placeholder="여기에 영어 문장을 써요" autocapitalize="sentences" autocomplete="off" spellcheck="false"></textarea>'),fb=f.add('<p class="e1-note" hidden></p>');
       const shut=res=>{if(!ta.value)ta.value=cur.wtx||'';ta.readOnly=true;
-        if(res==='fail')note(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.','info');else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
+        if(res==='fail')noteAns(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.',sent,ta.value);else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
         f.main('다음',true,()=>done({code,w,write:res}));};
-      const again=()=>{ta.readOnly=false;note(f,fb,`덩어리 순서대로 써 봐요: 누가 → ${sent.ko4[1]} → 누구를 → 뭐 하는 걸.`);f.main('다시 제출',!!ta.value.trim(),submit);};
+      const again=()=>{ta.readOnly=false;note(f,fb,spellHint(sent,ta.value)||`덩어리 순서대로 써 봐요: 누가 → ${sent.ko4[1]} → 누구를 → 뭐 하는 걸.`);f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
         if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st)},()=>{gradeSound(true);shut(cur.wres);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
         const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st)}:{w2:n,wtx:v},()=>{gradeSound(false);w2=n;if(n>=2)shut('fail');else again();});};
@@ -2753,18 +2804,28 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     f.add('<p class="e1-lead" style="font-size:14px;color:#5b6575;margin-bottom:-8px">주어진 말</p>');
     f.add(`<div class="e1-given">${c.given.map(g=>`<span>${esc(g)}</span>`).join('')}</div>`);
     const ta=f.add('<textarea class="e1-write" placeholder="여기에 영어 문장을 써요" autocapitalize="sentences" autocomplete="off" spellcheck="false"></textarea>'),fb=f.add('<p class="e1-note" hidden></p>');
-    const show=()=>{ta.readOnly=true;note(f,fb,'정답은 이래요: '+c.answer+' (cry를 써도 맞아요.)','info');f.main('다음',true,()=>onDone(false,w,ta.value));};
+    const show=()=>{ta.readOnly=true;noteAns(f,fb,'정답은 이래요: '+c.answer+' (cry를 써도 맞아요.)',c,ta.value);f.main('다음',true,()=>onDone(false,w,ta.value));};
     const fixOn=!!onDone.fix,toFix=()=>fixScreen({kind:onDone.fix,title,c,first:(cur.typed||[])[0]||null,done:fx=>onDone(false,w,(cur.typed||[])[0]||'',fx)});   // v222: B 재확인 첫 오답 → 스스로 고쳐 쓰기
+    const OKMSG='맞았어요! cry와 crying 둘 다 정답이에요. At night를 앞에 써도 돼요.';
+    const retry=t=>{note(f,fb,spellHint(c,t)||(w===1?'누가 들었는지 찾아보세요.':'hear를 과거로 바꿔 보세요.'));f.main('다시 제출',!!ta.value.trim(),submit);};
     const submit=()=>{
       const typed=ta.value,ok=gradeWrite(c.accept,typed);cur.typed=(cur.typed||[]).concat([typed.slice(0,120)]);
-      if(ok){ta.classList.add('ok');ta.readOnly=true;note(f,fb,'맞았어요! cry와 crying 둘 다 정답이에요. At night를 앞에 써도 돼요.','ok');f.main('다음',true,()=>onDone(true,w,typed));save();onRight&&onRight(w);gradeSound(true);return;}
-      w++;cur.w=w;once&&once();save();gradeSound(false);
+      if(ok){cur.wok=true;ta.classList.add('ok');ta.readOnly=true;note(f,fb,OKMSG,'ok');f.main('다음',true,()=>onDone(true,w,typed));save();onRight&&onRight(w);gradeSound(true);return;}
+      w++;cur.w=w;cur.wok=false;once&&once();save();gradeSound(false);   // r3: 마지막 제출의 맞음 · 틀림(cur.wok) — 다시 열 때 이것을 따른다
       if(fixOn)return toFix();
       if(w>=3||(once&&!onDone.retry))return show();
-      note(f,fb,w===1?'누가 들었는지 찾아보세요.':'hear를 과거로 바꿔 보세요.');f.main('다시 제출',true,submit);};
+      retry(typed);};
     ta.oninput=()=>f.enable(!!ta.value.trim()&&!ta.readOnly);f.main('제출',false,submit);
     if(fixOn&&(cur.fx||(onDone.failed&&onDone.failed())))return toFix();   // v222: 첫 답이 이미 틀림으로 기록된 회차(다시 열기 · 다른 기기) → 고쳐 쓰기부터
-    if(w>=3)show();
+    // r2(Codex v223 검토): 같은 기기에서 다시 열면 이 기기에 저장된 마지막 답(cur.typed)과 오답 수(cur.w)로 화면을 되살린다 — 정답 공개 · 재시도(안내 · '다시 제출') · 맞힘('다음').
+    //  v222는 재시도 · 맞힘 화면에서 빈 칸 · '제출'로 돌아갔다. 기록 · 횟수 · 결과 로그는 그대로(새로 저장하지 않음).
+    //  r3(Codex r2 검토 3): 맞음 · 틀림은 제출 때 남긴 결과(cur.wok)를 따른다 — 남은 답은 120자로 잘려 있어 다시 채점하면 긴 오답이 '맞았어요'로 바뀔 수 있었다.
+    //  cur.wok가 없는 옛 기록(v222에서 저장)은 잘리지 않은 답(120자 미만)만 다시 채점하고, 잘렸을 수 있으면 v222처럼 빈 칸 · '제출'.
+    const last=(cur.typed||[]).slice(-1)[0]||'',lastOk=cur.wok!==undefined?cur.wok===true:(last.length<SP_CUT?gradeWrite(c.accept,last):null);
+    if(w>=3){ta.value=last;show();}
+    else if(w>0&&last&&lastOk!==null&&!fixOn&&(!once||onDone.retry)){ta.value=last;
+      if(lastOk){ta.classList.add('ok');ta.readOnly=true;note(f,fb,OKMSG,'ok');f.main('다음',true,()=>onDone(true,w,last));}
+      else retry(last);}
     return f;
   }
   // ── v222: 다른 날 다시 쓰기(B) — 첫 답이 틀리면 정답을 보기 전에 스스로 고쳐 쓰기 ──
@@ -2825,7 +2886,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     if(!out.length)out.push('check');
     return out;
   }
-  function fixTips(kind,typed,c){const D=FIXD[kind](c);
+  function fixTips(kind,typed,c){const D=FIXD[kind](c),sp=spellHint(c||(kind==='ask'?S2['t-amelia']:S.cats),typed);if(sp)return [sp];   // E46(v223): 철자만 다르면 그 한 줄만(빠진 말·없는 말 등은 철자 때문에 생긴 것)
     return fixWhy(kind,typed,c).map(k=>k.startsWith('miss:')?'주어진 말이 모두 그대로 들어갔는지 확인해요: '+k.slice(5).split(',').join(', ')
       :k.startsWith('extra:')?'주어진 말에 없는 낱말이 있어요: '+k.slice(6).split(',').join(', ')+'. 철자가 틀렸는지, 빼야 하는 말인지 확인해요.'
       :k==='check'?'주어진 말과 내 문장을 한 낱말씩 맞춰 보며 순서 · 모양 · 빠진 말을 다시 확인해요.':D.tip[k]).filter(Boolean);}
@@ -2874,7 +2935,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       const prev=()=>norm(x.typed.length?x.typed[x.typed.length-1]:(o.first||''));
       const canSend=()=>{const v=ta.value.trim();return !!v&&!ta.readOnly&&(!prev()||norm(v)!==prev());};
       const fin=(ok,silent)=>{ta.readOnly=true;how.hidden=true;tipEl.hidden=true;
-        if(ok){ta.classList.add('ok');note(f,fb,D.ok,'ok');}else note(f,fb,'정답은 이래요: '+o.c.answer+D.ans,'info');
+        if(ok){ta.classList.add('ok');note(f,fb,D.ok,'ok');}else noteAns(f,fb,'정답은 이래요: '+o.c.answer+D.ans,o.c,ta.value);
         if(!silent)gradeSound(ok);f.main('다음',true,end);reveal(fb);};
       const submit=()=>{if(x.ok!==undefined||!canSend())return;const t=ta.value.trim();
         fixStamp(x);x.typed.push(t.slice(0,120));x.n++;const ok=gradeWrite(o.c.accept,t);
@@ -3205,9 +3266,9 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
       f.add(`<div class="e1-given">${sent.mix.map(i=>`<span>${esc(sent.en[i])}</span>`).join('')}</div>`);
       const ta=f.add(TA2),fb=f.add('<p class="e1-note" hidden></p>');
       const shut=res=>{if(!ta.value)ta.value=cur.wtx||'';ta.readOnly=true;
-        if(res==='fail')note(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.','info');else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
+        if(res==='fail')noteAns(f,fb,'정답은 이래요: '+sent.en.join(' ')+'.',sent,ta.value);else{ta.classList.add('ok');note(f,fb,'맞아요.','ok');}
         f.main('다음',true,()=>done({code,w,write:res}));};
-      const again=()=>{ta.readOnly=false;note(f,fb,'덩어리 순서대로 써 봐요: 누가 → 말했어요 → 그 일을 할 사람 → to + 할 일.');f.main('다시 제출',!!ta.value.trim(),submit);};
+      const again=()=>{ta.readOnly=false;note(f,fb,spellHint(sent,ta.value)||'덩어리 순서대로 써 봐요: 누가 → 말했어요 → 그 일을 할 사람 → to + 할 일.');f.main('다시 제출',!!ta.value.trim(),submit);};
       const submit=()=>{const v=ta.value.slice(0,200);
         if(gradeWrite(sent.accept,ta.value))return subStep({wres:w2===0?'ok':'help',wtx:v,wd:wDay(st2)},()=>{shut(cur.wres);gradeSound(true);});   // 후속 r4: 결과와 그 화면을 연 날을 함께
         const n=w2+1;subStep(n>=2?{w2:n,wres:'fail',wtx:v,wd:wDay(st2)}:{w2:n,wtx:v},()=>{w2=n;if(n>=2)shut('fail');else again();gradeSound(false);});};
@@ -3247,8 +3308,12 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     const TIPS=['부탁한 사람 → 부탁했어요 → 그 일을 할 사람 → to + 할 일 순서예요.','ask를 과거로 바꾸고, 할 일 앞에 to를 붙여 보세요.'];
     const fin=right=>done({right,w,typed:(cur.typed||[]).join(' / '),n:(cur.typed||[]).length});
     const right=()=>{ta.classList.add('ok');ta.readOnly=true;note(f,fb,'맞았어요! 할 일 앞에 to를 붙였어요.','ok');f.main('다음',true,()=>fin(true));};
-    const answer=()=>{ta.readOnly=true;note(f,fb,'정답은 이래요: '+c.answer,'info');f.main('다음',true,()=>fin(false));};
-    const tip=()=>{ta.readOnly=false;note(f,fb,TIPS[Math.min(w,2)-1]);f.main('다시 제출',!!ta.value.trim(),submit);};
+    // r2(Codex v223 검토): 철자 안내 · 철자 줄은 화면의 답이 지금 단계의 이 기기 답일 때만. 다른 기기 오답을 받은 뒤 다시 열면 기존 단계 안내.
+    //  r3(Codex r2 검토 1): 이 기기 오답 수 = w로 보던 것을 cur.ws(이 기기 마지막 오답 때의 오답 수) = w로 — 다른 기기 오답이 사이에 있어도 방금 낸 답이면 철자 안내.
+    //  cur.ws가 없는 옛 기록은 r2와 같이(이 기기 오답 수 = w).
+    const mineNow=()=>{const L=(cur.typed||[]).filter(t=>!gradeWrite(c.accept,t));return L.length>0&&(cur.ws!==undefined?cur.ws===w:L.length===w);};
+    const answer=()=>{ta.readOnly=true;noteAns(f,fb,'정답은 이래요: '+c.answer,c,mineNow()?ta.value:'');f.main('다음',true,()=>fin(false));};
+    const tip=()=>{ta.readOnly=false;note(f,fb,(mineNow()&&spellHint(c,ta.value))||TIPS[Math.min(w,2)-1]);f.main('다시 제출',!!ta.value.trim(),submit);};
     const fixOn=!!o.fix&&!!key,toFix=()=>fixScreen({kind:o.fix,title,c,first:(cur.typed||[])[0]||null,done:fx=>done({right:false,w,typed:(cur.typed||[]).join(' / '),n:(cur.typed||[]).length,fix:fx,first:(cur.typed||[])[0]||''})});   // v222: B 재확인 첫 오답 → 스스로 고쳐 쓰기
     const after=()=>fixOn&&st2.res[key]===bad?toFix():(w>=3?answer():tip());
     const submit=()=>{
@@ -3264,7 +3329,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
           if(help&&st2.res[key]===bad&&st2.res[help]==='h-ok'){ta.readOnly=true;cur.solved=true;if(!ok)ta.value=c.answer;return keep2(f,right);}}}   // 이미 고쳐 맞힘
       const first=!!key&&!st2.res[key];
       if(ok){ta.readOnly=true;cur.solved=true;if(first)fixMine(key,good);else if(help&&key&&st2.res[key]===bad&&!(o.stage&&st2.res[o.stage+'w3']))fix(st2,help,'h-ok');return (first||help||synced)?keep2(f,right,true):showPracticeGrade(true,right);}
-      w++;cur.w=w;
+      w++;cur.w=w;cur.ws=w;   // r3(Codex r2 검토 1): 이 기기 마지막 오답이 몇 번째 시도였는지(E4/E5와 같음)
       if(first){fixMine(key,bad);if(o.sched)schedule(st2,o.sched,today);ta.readOnly=true;return keep2(f,after,false);}   // 첫 답(C ✗·B ✗)과 재확인 예약은 저장 확인 뒤에만 안내
       if(o.stage&&key&&st2.res[key]===bad){if(w>=2)fix(st2,o.stage+'w2','w-2');if(w>=3)fix(st2,o.stage+'w3','w-3');ta.readOnly=true;return keep2(f,w>=3?answer:tip,false);}
       if(synced){ta.readOnly=true;return keep2(f,after,false);}
@@ -4360,7 +4425,7 @@ return {idOf,pathOf,mkId,predOf,nOf,kindOf,empty,clone,addTime,encode,decode,own
     gradedOpen2,closeOne2,token2,keyOf2,itemOf2,seenTarget2,e2Open,e1Fin,e2Fin,t14Due,s9Day,nextStep2,achieve2,unsure2,logRecord2,mergeFacts2,mergeB2,bRound2});
   return Object.freeze({start,status,exit,resend,plan,advance,resumable,complete,stopDay,addSec,encode,decode,newer,gradeWrite,norm,fresh,markSeen,gradedOpen,closeStale,
     adopt,mergeFacts,mergeB,pendingIn,closeOne,itemDone,closeId,logRecord,modeOf,seenOn,takeS9Facts,takeB:takeS9Facts,withMode,tokenOf:(it,r,s)=>token(it,r,s),RES_KEY,SEQ,IDX,S,BUDGET,C2_FROM,TOKEN,KEY,LOG_KEY,CONCEPT,E2,
-    E4:E4X,E5:E5X,FIX:Object.freeze({FIXD,why:fixWhy,tips:fixTips,tail:fixTail}),planK,advanceK,resumableK,e4Open,e5Open,t14Day,mkX,RD:Object.freeze({version:'E3E6_v1.3',C3,C6,RSCR}),
+    E4:E4X,E5:E5X,FIX:Object.freeze({FIXD,why:fixWhy,tips:fixTips,tail:fixTail}),SPELL:Object.freeze({pairs:spellPairs,hint:spellHint,line:spellLine}),planK,advanceK,resumableK,e4Open,e5Open,t14Day,mkX,RD:Object.freeze({version:'E3E6_v1.3',C3,C6,RSCR}),
     RV:Object.freeze({rView,rState,rPos,RXS}),RS:Object.freeze({hold:rsHold,got:rsGot,need:rsNeed}),RG:Object.freeze({KEY:RGK,ids:rgIds}),L,LX:Object.freeze({EVE,examToday,examStep,sessExam,usedL,examOnlyNew,examOnlyOf,beginS,stepKey,liveS,sameOpen,openL,resumeG,examFirstR,planRL,gLive,rLive,mkG,planL,closeL,KEYL,rawL,recsL,viewL,writeL,lockL,saveL,sendL})});   // v216: L = 기기별 기록 순수 함수 · LX = 앱 쪽(시험용 포함)   // mkX = 시험용(E2 정의로 만든 공장이 E2 엔진과 같게 도는지 확인)
 })();
 if(typeof module!=='undefined')module.exports=PA_ENGLISH_FINAL;
