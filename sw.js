@@ -1,3 +1,4 @@
+// v224 (2026-12-15): 오늘의 한 장 쇼츠 배치7 7장(2026-11-14~20, 21문항, 시험 뒤 — 궤도 3·보다 2·김주혜 2) 추가 — 데이터 릴리스. daily_2026-11.js에 7엔트리 덧붙임(기존 11-01~13 바이트 보존, quiz 3·finish_video·diagram 3키, 렌더러 1.2), daily_index.js 7행 + version_key, PRECACHE에 img/daily_shorts_b7_11xx_v1.png 7장 등재(daily_2026-11.js는 이미 등재). 렌더러·풀이 기록(r3)·X8·english_final.js(?v=223)·exam_home.js(?v=220)·GAS 불변. index 전파 위해 CACHE_NAME v223->v224, APP_CACHE_NAME/BUILD_VERSION 동반.
 // v223 (2026-12-06 후보): 오늘의 한 장 국어 기말 배치2(kb2) 9장(날짜ID 2026-11-05~13, 27문항, 교과서판·영상 없음) — daily_2026-11.js에 9엔트리 덧붙임(11-01~04 바이트 보존) · daily_index.js 9행 + version_key · PRECACHE 그림 9장. + E46 english_final.js: 쓰기 오답이 철자만 다르면 안내 문구로 어디가 다른지 보여 줌(채점·결과·저장·로그·전송 불변). CACHE_NAME v222->v223, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=223. 렌더러·풀이 기록·X8·exam_support/science_review(?v=222)·exam_home(?v=220)·GAS 불변.
 // v222: 영어·과학 복습 보완 — english_final.js: 다른 날 다시 쓰기(B) 첫 오답 뒤 정답을 바로 보이지 않고 두 질문을 짚어 스스로 고쳐 쓰기(첫 답 B 결과 · 독립일 · 진도 불변, 로그 토큰에 fix로 따로 — 나중 날 마감에도). science_review.js 신규: 기말 과학 정규 회차를 마친 뒤 결과 화면 앞에서 재확인 예약 개념의 보완(먼저 판단 → 짧은 설명 → 다른 예, 로그 sci_fin_rv · review_fix, 첫 답만 정답 수에, 저장 확인 뒤에만 공유 · 다음 화면). exam_support.js 결과 화면 한 곳에서 부름. index.html: 스크립트 · review_fix 전송 확인 · 판 표시. 배정 · 재출제 간격 · 서버(GAS v26 r2) 불변. CACHE_NAME v221->v222, PRECACHE에 science_review.js 1줄.
 // v220 (2026-12-03 후보): 홈 오늘의 한 장 진입 확인 — 홈에서 누를 때마다 공유 읽음 기록을 먼저 받고(직전 30초 안·화면 복귀 뒤 시작한 성공 응답은 재사용, 10초 넘거나 오프라인이면 다시 확인하기/이 기기 기록으로 읽기) 첫 미열람 글을 연다. 홈의 문해력 한 장 단독 버튼 숨김(짝 카드·기록 보존). index.html·exam_home.js만 — CACHE_NAME과 exam_home.js 판 표시를 220으로.
@@ -47,7 +48,7 @@
 // v186 (2026-08-03): 영어 단어 간격 복습(E30) — 서버(GAS v18)가 사다리를 계산하고 클라는 캐시.
 //   device_instance_id·answered_at·recall_mode·question_type 전송, doGet?action=vocab_state pull,
 //   만기 우선 선발(due_cap 램프 + new_min 2), 만기 단어는 카드 없이 냉시험.
-const CACHE_NAME = 'quiz-v223';
+const CACHE_NAME = 'quiz-v224';
 // v169 (2026-06-16): 국어 마인드맵 내용형 교체 — kor2 허브 kor_mindmap_kor2_v2.png, kor3 허브 kor_mindmap_kor3_v2.png(가지별 핵심 불릿 + ⚠함정). lesson_kor2/3 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2) 교체. APP_CACHE_NAME 동반 범프(v168->v169). 캐시 강제 갱신용.
 // v168 (2026-06-16): 사회 마인드맵 내용형 교체 — soc3 허브 soc_mindmap_soc3_v2.png, soc4 허브 soc_mindmap_soc4_v3.png(가지별 핵심 불릿 + ⚠함정). lesson_soc3/4 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2 / v2→v3) 교체. APP_CACHE_NAME 동반 범프(v167->v168). 캐시 강제 갱신용.
 // v167 (2026-06-12): 기말 총점검 보강 — 사회 soc4 환율 그래프 exam 4문항(S4-E040~E043, v1.0->1.1; img/soc_forex_shift_demand_v1.png Pillow 256색 FS 압축 -62% 배선) + 과학 sci2 형식 정합 4건(S2-E026 보기형 재설계·E032/E006 ㄱㄴㄷ 변환·E001 자구, v1.1->1.2). PRECACHE에 soc_forex_shift_demand_v1.png 등재. APP_CACHE_NAME 동반 범프(v166->v167). 캐시 강제 갱신용.
@@ -171,6 +172,13 @@ const PRECACHE_URLS = [
   "./img/daily_kor_kb2_1111_v1.png",
   "./img/daily_kor_kb2_1112_v1.png",
   "./img/daily_kor_kb2_1113_v1.png",
+  "./img/daily_shorts_b7_1114_v1.png",
+  "./img/daily_shorts_b7_1115_v1.png",
+  "./img/daily_shorts_b7_1116_v1.png",
+  "./img/daily_shorts_b7_1117_v1.png",
+  "./img/daily_shorts_b7_1118_v1.png",
+  "./img/daily_shorts_b7_1119_v1.png",
+  "./img/daily_shorts_b7_1120_v1.png",
   "./img/E2_t1_delete_picture.png",
   "./img/E4_u1_sparrow_socks.png",
 
