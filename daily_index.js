@@ -1093,6 +1093,6 @@ window.__loadDailyIndex([
   }
 ], {
   "schema_version": 1,
-  "updated_at": "2026-12-15T10:49:00+09:00",
-  "version_key": "20261215-1049"
+  "updated_at": "2026-12-16T12:43:00+09:00",
+  "version_key": "20261216-1243"
 });
