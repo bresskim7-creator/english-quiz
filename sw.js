@@ -1,3 +1,4 @@
+// v226 (2026-12-23 후보 r2): 홈 '오늘의 한 장' — 안 읽은 글이 없을 때도 읽기 화면을 연다('한 장' 탭에 '다 봤어요' 안내 · '지난 글' 탭에서 읽은 글 다시 읽기 · 다시 풀기). 전에는 홈에 머물러 지난 글로 들어갈 길이 없었다. exam_home.js openReading 한 갈래 + 홈 상태 글 '준비된 읽기 완료' → '지난 글 다시 읽기'. r2: 글 목록(daily_index.js)을 받지 못한 것(오류 · 5초 넘김)을 '다 읽음'과 구분 — 빈 목록을 받은 것으로 저장하지 않고 '글 목록을 불러오지 못했어요' + 다시 불러오기, 늦게 온 응답도 받아 씀(index.html loadDailyIndexJsonpOnce · loadDailyToday · renderDailyArchive, exam_home.js). 데이터 · 풀이 기록(r3) · X8 · 다른 스크립트 · GAS 불변. 사전 캐시 목록(183) 그대로(exam_home.js?v=220 → ?v=226). index 전파 위해 CACHE_NAME v225->v226, APP_CACHE_NAME/BUILD_VERSION 동반.
 // v225 (2026-12-16): 오늘의 한 장 쇼츠 배치7 4장(2026-11-14 · 18 · 19 · 20) 글 보강 — 데이터 릴리스. JH 지시 '쇼츠는 강조, 글은 주제 전체'로 쇼츠에 잘린 맥락을 확인한 출처로 채움(원고 v6, 정답 · 제목 · 그림 그대로, 11-19 그림 설명 1곳). daily_2026-11.js 4엔트리 교체(나머지 16엔트리 바이트 보존) · daily_index.js version_key. 사전 캐시 목록(183) · 렌더러 · 풀이 기록(r3) · X8 · english_final.js(?v=223) · exam_home.js(?v=220) · GAS 불변. index 전파 위해 CACHE_NAME v224->v225, APP_CACHE_NAME/BUILD_VERSION 동반.
 // v224 (2026-12-15): 오늘의 한 장 쇼츠 배치7 7장(2026-11-14~20, 21문항, 시험 뒤 — 궤도 3·보다 2·김주혜 2) 추가 — 데이터 릴리스. daily_2026-11.js에 7엔트리 덧붙임(기존 11-01~13 바이트 보존, quiz 3·finish_video·diagram 3키, 렌더러 1.2), daily_index.js 7행 + version_key, PRECACHE에 img/daily_shorts_b7_11xx_v1.png 7장 등재(daily_2026-11.js는 이미 등재). 렌더러·풀이 기록(r3)·X8·english_final.js(?v=223)·exam_home.js(?v=220)·GAS 불변. index 전파 위해 CACHE_NAME v223->v224, APP_CACHE_NAME/BUILD_VERSION 동반.
 // v223 (2026-12-06 후보): 오늘의 한 장 국어 기말 배치2(kb2) 9장(날짜ID 2026-11-05~13, 27문항, 교과서판·영상 없음) — daily_2026-11.js에 9엔트리 덧붙임(11-01~04 바이트 보존) · daily_index.js 9행 + version_key · PRECACHE 그림 9장. + E46 english_final.js: 쓰기 오답이 철자만 다르면 안내 문구로 어디가 다른지 보여 줌(채점·결과·저장·로그·전송 불변). CACHE_NAME v222->v223, APP_CACHE_NAME/BUILD_VERSION 동반, english_final.js?v=223. 렌더러·풀이 기록·X8·exam_support/science_review(?v=222)·exam_home(?v=220)·GAS 불변.
@@ -49,7 +50,7 @@
 // v186 (2026-08-03): 영어 단어 간격 복습(E30) — 서버(GAS v18)가 사다리를 계산하고 클라는 캐시.
 //   device_instance_id·answered_at·recall_mode·question_type 전송, doGet?action=vocab_state pull,
 //   만기 우선 선발(due_cap 램프 + new_min 2), 만기 단어는 카드 없이 냉시험.
-const CACHE_NAME = 'quiz-v225';
+const CACHE_NAME = 'quiz-v226';
 // v169 (2026-06-16): 국어 마인드맵 내용형 교체 — kor2 허브 kor_mindmap_kor2_v2.png, kor3 허브 kor_mindmap_kor3_v2.png(가지별 핵심 불릿 + ⚠함정). lesson_kor2/3 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2) 교체. APP_CACHE_NAME 동반 범프(v168->v169). 캐시 강제 갱신용.
 // v168 (2026-06-16): 사회 마인드맵 내용형 교체 — soc3 허브 soc_mindmap_soc3_v2.png, soc4 허브 soc_mindmap_soc4_v3.png(가지별 핵심 불릿 + ⚠함정). lesson_soc3/4 mindmap.img 동반 갱신. PRECACHE 2줄(v1→v2 / v2→v3) 교체. APP_CACHE_NAME 동반 범프(v167->v168). 캐시 강제 갱신용.
 // v167 (2026-06-12): 기말 총점검 보강 — 사회 soc4 환율 그래프 exam 4문항(S4-E040~E043, v1.0->1.1; img/soc_forex_shift_demand_v1.png Pillow 256색 FS 압축 -62% 배선) + 과학 sci2 형식 정합 4건(S2-E026 보기형 재설계·E032/E006 ㄱㄴㄷ 변환·E001 자구, v1.1->1.2). PRECACHE에 soc_forex_shift_demand_v1.png 등재. APP_CACHE_NAME 동반 범프(v166->v167). 캐시 강제 갱신용.
@@ -97,7 +98,7 @@ const PRECACHE_URLS = [
   './english_final.js?v=223',
   './exam_support.js?v=222',
   './science_review.js?v=222',
-  './exam_home.js?v=220',
+  './exam_home.js?v=226',
   './문해력카드/card.html',
   './문해력카드/cards.js',
   './daily_index.js',

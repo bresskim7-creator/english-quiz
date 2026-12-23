@@ -2179,8 +2179,8 @@
         let sessionType = PA_STORAGE.getItem('session_type') || 'A';
         let currentSubject = 'english'; // 'english' | 'korean'
         let currentMindmapBranch = null; // 과학 마인드맵 가지 학습 중이면 가지번호, 아니면 null
-        const BUILD_VERSION = '2026-12-16 v225';
-        const APP_CACHE_NAME = 'quiz-v225';
+        const BUILD_VERSION = '2026-12-23 v226';
+        const APP_CACHE_NAME = 'quiz-v226';
 
         // ── 기말 과학 범위 숨김 (2026-06-06) ──
         // 기말 후 복원: FINALS_MODE = false 한 줄로 셀렉터(sci1~4) 전체 노출 복귀.
@@ -3040,38 +3040,63 @@
             examDailyIndexFlight = loadDailyIndexJsonpOnce().finally(()=>{examDailyIndexFlight=null;});
             return examDailyIndexFlight;
         }
+        // v226 r2: 글 목록을 받지 못한 것(오류 · 5초 넘김)을 '받음'으로 치지 않는다. 전에는 빈 목록을 받은 것으로 저장해, 읽은 글이 있어도 '다 읽음' · '아직 읽은 글이 없어요'로 보였고 페이지를 다시 열 때까지 다시 묻지 않았다.
+        //   - 받지 못하면 DAILY_INDEX_LOADED는 false로 두고 DAILY_INDEX_FAILED만 세운다 → 다음 호출이 다시 요청한다.
+        //   - 전역 콜백은 하나(dailyIndexArrived)를 계속 둔다 → 5초 뒤에 온 응답도 받아 쓰고 '함수 아님' 오류가 없다. 처음 받은 목록만 쓴다(그 뒤 응답은 버린다).
+        //   - 늦게 받았을 때 화면은 다시 그리지 않는다. exam_home.js(indexArrived)가 홈 상태 글만 새로 하고, '불러오지 못했어요' 안내에 머물러 있을 때만 이어서 연다.
+        var DAILY_INDEX_FAILED = false, dailyIndexWaiters = [];
+        function dailyIndexArrived(list, meta) {
+            if (DAILY_INDEX_LOADED || !Array.isArray(list)) return;
+            const late = DAILY_INDEX_FAILED;
+            DAILY_INDEX_DATA = list;
+            DAILY_INDEX_META = meta || null;
+            DAILY_INDEX_LOADED = true;
+            DAILY_INDEX_FAILED = false;
+            const waiters = dailyIndexWaiters; dailyIndexWaiters = [];
+            waiters.forEach(function (f) { try { f(); } catch (e) {} });
+            if (late) {
+                try { updateDailyUnreadBadges(); } catch (e) {}
+                try { if (typeof PA_EXAM_HOME !== 'undefined' && PA_EXAM_HOME.indexArrived) PA_EXAM_HOME.indexArrived(); } catch (e) {}
+            }
+        }
         function loadDailyIndexJsonpOnce() {
             return new Promise((resolve) => {
                 if (DAILY_INDEX_LOADED) { resolve(); return; }
-                window.__loadDailyIndex = function(list, meta) {
-                    delete window.__loadDailyIndex;
-                    DAILY_INDEX_DATA = list || [];
-                    DAILY_INDEX_META = meta || null;
-                    DAILY_INDEX_LOADED = true;
+                let ended = false, timer = null;
+                const arrived = function () { done(true); };
+                const done = function (ok) {
+                    if (ended) return; ended = true; clearTimeout(timer);
+                    if (!ok) {
+                        const i = dailyIndexWaiters.indexOf(arrived); if (i !== -1) dailyIndexWaiters.splice(i, 1);
+                        if (!DAILY_INDEX_LOADED) DAILY_INDEX_FAILED = true;
+                    }
                     resolve();
                 };
+                dailyIndexWaiters.push(arrived);
+                window.__loadDailyIndex = dailyIndexArrived;
                 // v198: 시각 쿼리로 구버전 HTTP 캐시(max-age 600) 응답을 피한다. SW는 쿼리를 벗긴 bare 키(./daily_index.js)로 저장·오프라인 폴백하므로 캐시 동작은 그대로.
                 const url = './daily_index.js?v=' + Date.now();
                 const s = document.createElement('script');
                 s.src = url;
-                s.onerror = function() {
-                    delete window.__loadDailyIndex;
-                    DAILY_INDEX_DATA = [];
-                    DAILY_INDEX_META = null;
-                    DAILY_INDEX_LOADED = true;
-                    resolve();
-                };
+                s.onerror = function() { done(false); };
                 document.head.appendChild(s);
-                setTimeout(function() {
-                    if (window.__loadDailyIndex) {
-                        delete window.__loadDailyIndex;
-                        DAILY_INDEX_DATA = [];
-                        DAILY_INDEX_META = null;
-                        DAILY_INDEX_LOADED = true;
-                        resolve();
-                    }
-                }, 5000);
+                timer = setTimeout(function() { done(false); }, 5000);
             });
+        }
+        // v226 r2: 글 목록을 받지 못했을 때의 안내('한 장' · '지난 글' 두 자리 공통). 'fail' = 다시 불러오기 버튼, 'wait' = 다시 불러오는 중.
+        var dailyIndexFailState = 'fail';
+        function dailyIndexFailHtml() {
+            var wait = dailyIndexFailState === 'wait';
+            return '<div class="daily-empty daily-index-fail" data-state="' + dailyIndexFailState + '" role="status" aria-live="polite">'
+                + '<div>' + (wait ? '글 목록을 다시 불러오고 있어요…' : '글 목록을 불러오지 못했어요.') + '</div>'
+                + (wait ? '' : '<div style="margin-top:6px;font-size:13px;color:#666;">읽은 기록은 그대로 있어요. 인터넷 연결을 확인한 뒤 다시 불러와 주세요.</div>'
+                    + '<button type="button" class="learning-finish" onclick="PA_EXAM_HOME.retryIndex()">다시 불러오기</button>')
+                + '</div>';
+        }
+        function renderDailyIndexFail(state) {
+            dailyIndexFailState = state === 'wait' ? 'wait' : 'fail';
+            document.getElementById('daily-today-view').innerHTML = dailyIndexFailHtml();
+            try { renderDailyArchive(); } catch (e) {}
         }
 
         // v220 r2: 달 파일을 동시에 불러도 서로의 콜백을 덮지 않게 — 달 파일이 부르는 전역 콜백은 하나(dailyMonthArrived)로 두고 달 이름(m)으로 해당 요청을 끝낸다.
@@ -3129,6 +3154,12 @@
             document.getElementById('daily-header-date').textContent = today + ' (' + getWeekdayKo(today) + ')';
 
             await loadDailyIndexJsonp();
+            if (!DAILY_INDEX_LOADED) {   // v226 r2: 글 목록을 받지 못함 — '다 봤어요'로 보이지 않게 안내를 띄운다(더 늦게 시작한 글 열기 · 진입 확인이 있으면 그리지 않는다)
+                if (ticket !== dailyViewSeq || (opts && opts.guard && !opts.guard())) return;
+                DAILY_TODAY_DATA = null;
+                renderDailyIndexFail('fail');
+                return;
+            }
             if (!(opts && opts.synced)) void syncDailyReadFromServer(); // Background only; keep the displayed article stable. (v220: 진입 확인으로 방금 받았으면 다시 묻지 않음)
             updateDailyUnreadBadges();
             const moved = function () { return ticket !== dailyViewSeq || !!(opts && opts.guard && !opts.guard()); };   // v220: 진입 확인 뒤 그사이 아이가 다른 곳으로 옮겼으면 그리지 않는다 (r2: 더 늦게 시작한 글 열기가 있으면 그리지 않는다)
@@ -3897,6 +3928,7 @@
 
         function renderDailyArchive() {
             const view = document.getElementById('daily-archive-view');
+            if (!DAILY_INDEX_LOADED) { view.innerHTML = dailyIndexFailHtml(); return; }   // v226 r2: 글 목록을 받지 못했으면 '아직 읽은 글이 없어요'가 아니라 불러오지 못했다는 안내
             // STEP133: 읽음 처리된 카드만 노출. 미열람·미래 카드는 archive에 안 보임 (큐 모델 강제).
             const readIds = loadDailyReadIds();
             const list = (DAILY_INDEX_DATA || []).filter(function(item) {
@@ -11087,6 +11119,6 @@ const PA_PROGRESS=(()=>{
     <script src="english_final.js?v=223"></script>
     <script src="exam_support.js?v=222"></script>
     <script src="science_review.js?v=222"></script>
-    <script src="exam_home.js?v=220"></script>
+    <script src="exam_home.js?v=226"></script>
 </body>
 </html>
