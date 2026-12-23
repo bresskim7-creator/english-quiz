@@ -1,5 +1,23 @@
 window.__loadDailyIndex([
   {
+    "date": "2026-12-21",
+    "month": "2026-12",
+    "category": "과학",
+    "title": "산소가 독이었다고요? 수십억 년 전에서 온 손님"
+  },
+  {
+    "date": "2026-12-20",
+    "month": "2026-12",
+    "category": "국어",
+    "title": "‘한 치 앞도 모른다’는데, 한 치는 얼마만큼일까"
+  },
+  {
+    "date": "2026-12-19",
+    "month": "2026-12",
+    "category": "과학",
+    "title": "50km를 가도 높이 차이는 77cm, 우유니는 왜 이렇게 평평할까"
+  },
+  {
     "date": "2026-11-20",
     "month": "2026-11",
     "category": "과학",
@@ -1093,6 +1111,6 @@ window.__loadDailyIndex([
   }
 ], {
   "schema_version": 1,
-  "updated_at": "2026-12-16T12:43:00+09:00",
-  "version_key": "20261216-1243"
+  "updated_at": "2026-12-23T13:30:00+09:00",
+  "version_key": "20261223-1330"
 });
