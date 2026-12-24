@@ -1,5 +1,29 @@
 window.__loadDailyIndex([
   {
+    "date": "2026-12-25",
+    "month": "2026-12",
+    "category": "국어",
+    "title": "김치의 옛 이름은 김치가 아니었다"
+  },
+  {
+    "date": "2026-12-24",
+    "month": "2026-12",
+    "category": "역사",
+    "title": "사건 파일: 2만 8천 줄은 누가 지었나"
+  },
+  {
+    "date": "2026-12-23",
+    "month": "2026-12",
+    "category": "과학",
+    "title": "금고 속 막대기는 왜 은퇴했을까"
+  },
+  {
+    "date": "2026-12-22",
+    "month": "2026-12",
+    "category": "역사",
+    "title": "백 닢짜리 새 돈, 받을까 말까"
+  },
+  {
     "date": "2026-12-21",
     "month": "2026-12",
     "category": "과학",
@@ -1112,5 +1136,5 @@ window.__loadDailyIndex([
 ], {
   "schema_version": 1,
   "updated_at": "2026-12-23T13:30:00+09:00",
-  "version_key": "20261223-1330"
+  "version_key": "20261223-1700"
 });
